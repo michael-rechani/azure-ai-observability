@@ -33,7 +33,7 @@ None of these deploy anything, and they do not replace checking against real Azu
 ## Where changes go
 
 - **Dashboards are generated.** Edit `scripts\build_dashboards.py`, not the JSON in `dashboards\`. The local layout preview in `demo\dashboards` comes from `scripts\build_demo_dashboards.py`. Run both generators and commit their output: CI regenerates the files and fails if they differ from what is committed.
-- **README screenshots** in `docs\images` are rendered from the local layout preview (see the README). If your change alters how a dashboard looks, say so in the pull request.
+- **README screenshots** in `docs\images` are rendered from the local layout preview. Start it with `docker compose -f .\demo\docker-compose.yml up -d`, open Grafana at `http://127.0.0.1:3100` (anonymous localhost-only Viewer access — never expose publicly), and stop it with `docker compose -f .\demo\docker-compose.yml down`. If your change alters how a dashboard looks, say so in the pull request.
 - **Two deployment paths.** Bicep (`infra\`) and Terraform (`terraform\`) are meant to stay equivalent. When you change one, change the other, or explain in the pull request why you did not.
 - **Deployment scripts.** `scripts\deploy_bicep.ps1` and `scripts\provision_grafana.ps1` are tested against mocked `az` and Grafana calls (`tests\bicep_harness.ps1`, run by `tests\test_bicep_deployment.py`). Add or adjust a test when you change them.
 - **Docs.** Update the pages in `docs\` that describe the behavior you changed.

@@ -10,32 +10,23 @@ New to Azure or this repository? Follow the [step-by-step deployment guide](docs
 
 | Path | Best for | Where to start |
 | --- | --- | --- |
-| **Preview locally** | Exploring dashboard layouts with Docker Compose and Grafana TestData (no Azure needed) | [Local layout preview](#local-layout-preview) ([`demo/docker-compose.yml`](demo/docker-compose.yml)) |
 | **Use existing Grafana** | Importing dashboards into an existing Grafana instance or monitoring setup | [Existing monitoring infrastructure](docs/setup.md#use-existing-monitoring-infrastructure-instead) · [Manual import](docs/setup.md#manual-data-source-and-dashboard-import) |
 | **Deploy with Terraform** | Provisioning Azure monitoring resources and Grafana dashboards across two Terraform stages | [Deploy with Terraform](#deploy-with-terraform) · [Terraform guide](docs/terraform.md) |
 | **Deploy with Bicep** | Provisioning with Bicep and the PowerShell 7 Grafana helper (no Terraform or Python needed) | [Deploy with Bicep](#deploy-with-bicep) · [Bicep guide](docs/bicep.md) |
 
 ## Dashboards
 
-> **Synthetic local previews:** The screenshots below are rendered from the [local layout preview](#local-layout-preview) using Grafana TestData sample series, not live Azure telemetry or billing data.
-
 ### Foundry agent operations
 
-![Synthetic local preview of the Foundry agent operations Grafana dashboard](docs/images/foundry-grafana-preview.png)
-
-*Synthetic local preview rendered from Grafana TestData (not live Azure data).*
+![Grafana dashboard: Foundry agent operations](docs/images/foundry-grafana-preview.png)
 
 ### Azure OpenAI PTU performance
 
-![Synthetic local preview of the Azure OpenAI PTU performance Grafana dashboard](docs/images/ptu-grafana-preview.png)
-
-*Synthetic local preview rendered from Grafana TestData (not live Azure data).*
+![Grafana dashboard: Azure OpenAI PTU performance](docs/images/ptu-grafana-preview.png)
 
 ### Business overview
 
-![Synthetic local preview of the Azure AI business overview Grafana dashboard](docs/images/business-overview-preview.png)
-
-*Synthetic local preview rendered from Grafana TestData (not live Azure data).*
+![Grafana dashboard: Azure AI business overview](docs/images/business-overview-preview.png)
 
 ## Architecture
 
@@ -134,8 +125,7 @@ This repository combines deployable Terraform or Bicep monitoring infrastructure
 infra/       Bicep monitoring resources, access, alerts, budget and optional cost route
 terraform/   Native Azure resources and Grafana data source/dashboard deployment
 dashboards/  Importable Foundry, agent, PTU, business overview, and opt-in cost dashboard
-demo/        Local-only Grafana layout preview (TestData, no Azure connection)
-docs/images/ README screenshots (rendered from the local preview) and the architecture diagram
+docs/images/ Dashboard screenshots and the architecture diagram
 queries/     Workspace KQL and the Azure Resource Graph inventory query (accounts, projects, ML workspaces)
 scripts/     Bicep/Grafana deployment helper and optional dashboard generators
 examples/    Synthetic OpenTelemetry example (no model calls)
@@ -148,7 +138,6 @@ tests/       Dashboard structure, units, filtering, and reproducibility checks
 Python is used for these optional offline tests, dashboard generation, and the sample telemetry application—not for either deployment path:
 ```powershell
 python .\scripts\build_dashboards.py
-python .\scripts\build_demo_dashboards.py
 python -m unittest discover -s .\tests -v
 az bicep build --file .\infra\main.bicep --outfile "$env:TEMP\ai-observability-main.json"
 az bicep build-params --file .\infra\main.example.bicepparam --outfile "$env:TEMP\ai-observability-params.json"
@@ -178,9 +167,3 @@ To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). For repository security c
 - [Application Insights agent monitoring and Grafana views](https://learn.microsoft.com/azure/azure-monitor/app/agents-view)
 - [Azure Managed Grafana Azure Monitor integration](https://learn.microsoft.com/azure/managed-grafana/how-to-connect-azure-monitor)
 - [Azure Cost Management query API](https://learn.microsoft.com/rest/api/cost-management/query/usage)
-
-## Local layout preview
-
-This optional preview draws the dashboards from Grafana TestData sample series. It does not connect to Azure, deploy anything, or validate live data.
-
-With Docker Compose installed, run `docker compose -f .\demo\docker-compose.yml up -d`, open [Grafana at localhost:3100](http://127.0.0.1:3100), and open the **Azure AI Observatory** folder. The preview listens on localhost with anonymous Viewer access; never expose it publicly. Stop it with `docker compose -f .\demo\docker-compose.yml down`.
