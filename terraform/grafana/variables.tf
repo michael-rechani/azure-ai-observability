@@ -71,6 +71,29 @@ variable "enable_business_overview" {
   default     = false
 }
 
+variable "alert_thresholds" {
+  description = "Alert thresholds used to derive dashboard summary-tile and chart threshold colours at provision time. Match the Azure stage's alert_thresholds output so visual thresholds stay aligned with alerts."
+  type = object({
+    ptu_utilization_threshold            = optional(number, 85)
+    agent_failure_rate_threshold_percent = optional(number, 10)
+    agent_p95_latency_threshold_ms       = optional(number, 5000)
+  })
+  default  = {}
+  nullable = false
+  validation {
+    condition     = var.alert_thresholds.ptu_utilization_threshold >= 1 && var.alert_thresholds.ptu_utilization_threshold <= 100
+    error_message = "alert_thresholds.ptu_utilization_threshold must be between 1 and 100 percent."
+  }
+  validation {
+    condition     = var.alert_thresholds.agent_failure_rate_threshold_percent > 0 && var.alert_thresholds.agent_failure_rate_threshold_percent <= 100
+    error_message = "alert_thresholds.agent_failure_rate_threshold_percent must be greater than 0 and no more than 100."
+  }
+  validation {
+    condition     = var.alert_thresholds.agent_p95_latency_threshold_ms > 0
+    error_message = "alert_thresholds.agent_p95_latency_threshold_ms must be greater than 0."
+  }
+}
+
 variable "enable_cost_infinity_dashboard" {
   description = "Provision the Infinity data source and the direct Cost Management dashboard. Needs enable_cost_infinity in the Azure stage, which installs the plugin and grants the service principal cost access. NOT secretless: the service principal client secret is stored in Grafana and also lands in this stage's Terraform state, so keep the state private and rotate the secret."
   type        = bool

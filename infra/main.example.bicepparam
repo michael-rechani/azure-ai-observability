@@ -40,10 +40,11 @@ param ptuDashboardAccount = {
   deployment: 'replace-with-provisioned-deployment-name'
 }
 
-// Set to a listed existing telemetry workspace ARM ID if agent data lives elsewhere.
+// Set to a listed existing telemetry workspace ARM ID if agent data lives elsewhere; dashboards and agent alerts both use it.
 param dashboardTelemetryWorkspaceResourceId = ''
 
 // Verify the telemetry schema and guaranteed traffic before enabling agent alerts.
+// When dashboardTelemetryWorkspaceResourceId is set, agent alerts query that workspace instead of the new monitoring workspace.
 param enableAgentAlerts = false
 
 // Set true to include the Business overview dashboard (agent and PTU signals, no cost panels) when Grafana is provisioned.

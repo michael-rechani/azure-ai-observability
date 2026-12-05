@@ -256,6 +256,12 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("OperationId !in (TracesWithModelUsage)", query)
         self.assertIn('Operation in ("chat", "text_completion")', query)
         self.assertIn("Success != false", query)
+        # Missing token metrics must remain null instead of coercing an empty sum to zero.
+        self.assertIn("InputTokenSpans = countif(isnotnull(InputTokens))", query)
+        self.assertIn("OutputTokenSpans = countif(isnotnull(OutputTokens))", query)
+        self.assertIn("InputTokens = iff(InputTokenSpans > 0, InputTokenSum, long(null))", query)
+        self.assertIn("OutputTokens = iff(OutputTokenSpans > 0, OutputTokenSum, long(null))", query)
+        self.assertIn("MissingUsageSpans = countif(isnull(InputTokens) or isnull(OutputTokens))", query)
 
     def test_token_cost_panel_is_a_labelled_estimate_from_native_sources(self):
         panel = self.dashboards["foundry-overview.json"]["panels"][4]
@@ -312,14 +318,56 @@ class DashboardTests(unittest.TestCase):
 
     def test_agent_table_duration_units(self):
         panels = self.dashboards["foundry-agents.json"]["panels"]
-        for index, field in ((2, "P95_ms"), (4, "DurationMs")):
-            with self.subTest(field=field):
+        for index, field in ((2, "P95_ms"), (4, "DurationMs"), (7, "P95_ms")):
+            with self.subTest(index=index, field=field):
                 matches = [
                     override for override in panels[index]["fieldConfig"]["overrides"]
                     if override["matcher"]["options"] == f"/^{field}$/"
                 ]
                 self.assertEqual(len(matches), 1)
                 self.assertIn({"id": "unit", "value": "ms"}, matches[0]["properties"])
+
+    def test_dashboard_tables_expose_readable_labels_units_and_widths(self):
+        def overrides_map(panel):
+            return {
+                entry["matcher"]["options"]: {prop["id"]: prop["value"] for prop in entry["properties"]}
+                for entry in panel["fieldConfig"]["overrides"]
+            }
+
+        agents_by_id = {panel["id"]: panel for panel in self.dashboards["foundry-agents.json"]["panels"]}
+
+        tool_overrides = overrides_map(agents_by_id[3])
+        self.assertEqual(tool_overrides["/^ObservedCalls$/"]["displayName"], "Observed calls")
+        self.assertEqual(tool_overrides["/^FailedCalls$/"]["displayName"], "Failed calls")
+        self.assertEqual(tool_overrides["/^P95_ms$/"]["displayName"], "P95 latency")
+        self.assertEqual(tool_overrides["/^P95_ms$/"]["unit"], "ms")
+        self.assertLessEqual(sum(p["custom.width"] for p in tool_overrides.values() if "custom.width" in p), 700)
+
+        eval_overrides = overrides_map(agents_by_id[7])
+        self.assertEqual(eval_overrides["/^EvaluatedSamples$/"]["displayName"], "Samples")
+        self.assertEqual(eval_overrides["/^PassRatePercent$/"]["displayName"], "Pass rate")
+        self.assertEqual(eval_overrides["/^PassRatePercent$/"]["unit"], "percent")
+        self.assertEqual(eval_overrides["/^AverageScore$/"]["displayName"], "Avg score")
+        self.assertEqual(eval_overrides["/^PassedSamples$/"]["displayName"], "Passed")
+        self.assertEqual(eval_overrides["/^FailedSamples$/"]["displayName"], "Failed")
+        self.assertEqual(eval_overrides["/^InvalidSamples$/"]["displayName"], "Invalid")
+        self.assertLessEqual(sum(p["custom.width"] for p in eval_overrides.values() if "custom.width" in p), 700)
+
+        dep_overrides = overrides_map(agents_by_id[8])
+        self.assertEqual(dep_overrides["/^DependencyType$/"]["displayName"], "Type")
+        self.assertEqual(dep_overrides["/^ObservedCalls$/"]["displayName"], "Observed calls")
+        self.assertEqual(dep_overrides["/^FailedCalls$/"]["displayName"], "Failed calls")
+        self.assertEqual(dep_overrides["/^P95_ms$/"]["displayName"], "P95 latency")
+        self.assertEqual(dep_overrides["/^P95_ms$/"]["unit"], "ms")
+        self.assertLessEqual(sum(p["custom.width"] for p in dep_overrides.values() if "custom.width" in p), 700)
+
+        inventory = self.dashboards["foundry-overview.json"]["panels"][0]
+        inventory_overrides = overrides_map(inventory)
+        self.assertEqual(inventory_overrides["/^name$/"]["displayName"], "Name")
+        self.assertEqual(inventory_overrides["/^resourceGroup$/"]["displayName"], "Resource group")
+        self.assertEqual(inventory_overrides["/^subscriptionId$/"]["displayName"], "Subscription ID")
+        self.assertEqual(inventory_overrides["/^id$/"]["displayName"], "Resource ID")
+        self.assertTrue(any(step["id"] == "organize" for step in inventory["transformations"]))
 
     def test_instrumentation_counts_do_not_imply_percentage(self):
         panels = (
@@ -479,14 +527,13 @@ class DashboardTests(unittest.TestCase):
         for dashboard in self.dashboards.values():
             self.assertLessEqual(
                 set(reference.findall(json.dumps(dashboard["panels"]))), {"${agent:percentencode}"})
-        # A panel says it ignores the filter exactly when its query does.
+        # A panel says it ignores the filter in both its title and description exactly when its query does.
         for item in self.dashboards["foundry-agents.json"]["panels"]:
             query = item["targets"][0]["azureLogAnalytics"]["query"]
+            is_filtered = "${agent:percentencode}" in query
             with self.subTest(panel=item["title"]):
-                self.assertEqual(
-                    "${agent:percentencode}" in query,
-                    "Not filtered by the agent variable" not in item["description"],
-                )
+                self.assertEqual(is_filtered, "Not filtered by the agent variable" not in item["description"])
+                self.assertEqual(not is_filtered, "(all agents)" in item["title"])
 
     def test_agent_variable_defaults_to_all_and_is_shared_only_between_agent_dashboards(self):
         expected = {
@@ -500,6 +547,12 @@ class DashboardTests(unittest.TestCase):
                 if has_agent:
                     self.assertEqual(variables["agent"]["type"], "textbox")
                     self.assertEqual(variables["agent"]["current"]["value"], "*")
+                    self.assertTrue(variables["agent"].get("description"))
+        agents_var = next(
+            item for item in self.dashboards["foundry-agents.json"]["templating"]["list"]
+            if item["name"] == "agent"
+        )
+        self.assertIn("run panels only", agents_var["label"])
         carrying = {
             (dashboard["uid"], link["title"])
             for dashboard in self.dashboards.values()
@@ -519,10 +572,12 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("KnownOutcomeRuns = sumif(ItemCount, isnotnull(Success))", query)
         self.assertIn("FailedRuns = sumif(ItemCount, Success == false)", query)
         self.assertIn("P95_ms = percentile(DurationMs, 95)", query)
+        self.assertIn("LatestRunTime = max(TimeGenerated)", query)
         # Nothing observed must read as "No data", not as zero runs or a division error.
         self.assertIn("iff(Runs > 0, Runs, long(null))", query)
         self.assertIn("KnownOutcomeRuns > 0", query)
         self.assertIn("real(null)", query)
+        self.assertIn("LastObserved = iff(Runs > 0, LatestRunTime, datetime(null))", query)
         by_id = {
             name: {item["id"]: item for item in self.dashboards[name]["panels"]}
             for name in ("openai-ptu.json", "foundry-agents.json", "business-overview.json")
@@ -533,6 +588,14 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(tile["targets"][0]["azureLogAnalytics"]["query"], query)
                 self.assertEqual(tile["targets"][0]["azureLogAnalytics"]["resultFormat"], "table")
                 self.assertEqual(tile["options"]["reduceOptions"]["calcs"], ["lastNotNull"])
+                self.assertEqual(tile["options"]["reduceOptions"]["fields"], "/.*/")
+                overrides = {
+                    entry["matcher"]["options"]: {prop["id"]: prop["value"] for prop in entry["properties"]}
+                    for entry in tile["fieldConfig"]["overrides"]
+                }
+                self.assertEqual(overrides["/^LastObserved$/"]["displayName"], "Last observed")
+                self.assertEqual(overrides["/^LastObserved$/"]["unit"], "dateTimeFromNow")
+                self.assertEqual(overrides["/^LastObserved$/"]["color"], {"mode": "fixed", "fixedColor": "text"})
         for peak in (by_id["openai-ptu.json"][13], by_id["business-overview.json"][9]):
             with self.subTest(tile=peak["id"]):
                 target = peak["targets"][0]["azureMonitor"]
@@ -585,13 +648,17 @@ class DashboardTests(unittest.TestCase):
 
     def test_dashboard_thresholds_mirror_the_default_alert_thresholds(self):
         terraform = (ROOT / "terraform" / "azure" / "variables.tf").read_text()
+        grafana_tf = (ROOT / "terraform" / "grafana" / "variables.tf").read_text()
         bicep = (ROOT / "infra" / "main.bicep").read_text()
 
         def alert_default(variable, parameter):
             in_terraform = int(re.search(
                 rf'variable "{variable}" \{{[^}}]*?default\s*=\s*(\d+)', terraform).group(1))
+            in_grafana = int(re.search(
+                rf'{variable}\s*=\s*optional\(number,\s*(\d+)\)', grafana_tf).group(1))
             in_bicep = int(re.search(rf"^param {parameter} int = (\d+)", bicep, re.MULTILINE).group(1))
             self.assertEqual(in_terraform, in_bicep)
+            self.assertEqual(in_terraform, in_grafana)
             return in_terraform
 
         utilization = alert_default("ptu_utilization_threshold", "ptuUtilizationThreshold")

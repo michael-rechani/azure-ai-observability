@@ -18,6 +18,8 @@ monitored_accounts = {
 existing_telemetry_workspace_ids = []
 telemetry_publisher_principals   = {}
 enable_agent_alerts              = false
+# Set to a workspace in existing_telemetry_workspace_ids when agent telemetry lives outside the new monitoring workspace.
+# agent_alerts_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/apps-rg/providers/Microsoft.OperationalInsights/workspaces/existing-agent-logs"
 monthly_ai_cost_budget_amount    = 0
 # Billed cost in Grafana: Grafana queries Cost Management directly through the Infinity plugin. It adds no cluster
 # or storage, but it is NOT secretless: Terraform creates an app registration, service principal and rotating client

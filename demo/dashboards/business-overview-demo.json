@@ -596,7 +596,7 @@
       "id": 8,
       "title": "Agent summary - selected period",
       "type": "stat",
-      "description": "Whole-period figures over retained invoke_agent spans for the selected agent. Runs are weighted by ItemCount, the failure rate uses runs with a known outcome, and p95 is taken over retained spans without sampling weights. No data is not evidence of health: the agent may be idle, sampled out or uninstrumented. Threshold colours mirror the default alerts.",
+      "description": "Whole-period figures over retained invoke_agent spans for the selected agent, plus the time of the most recent observed run in the selected period. Runs are weighted by ItemCount, the failure rate uses runs with a known outcome, and p95 is taken over retained spans without sampling weights. No data is not evidence of health: the agent may be idle, sampled out or uninstrumented. Threshold colours follow configured alert thresholds when provisioned via Terraform or Bicep (or the default alerts when imported directly).",
       "datasource": {
         "type": "grafana-testdata-datasource",
         "uid": "ai-demo-data"
@@ -609,7 +609,7 @@
           },
           "refId": "A",
           "scenarioId": "csv_content",
-          "csvContent": "ObservedRuns,FailureRatePercent,P95_ms\n25920,1.03,1260\n"
+          "csvContent": "ObservedRuns,FailureRatePercent,P95_ms,LastObserved\n25920,1.03,1260,2026-04-01T12:00:00Z\n"
         }
       ],
       "gridPos": {
@@ -743,6 +743,29 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^LastObserved$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Last observed"
+              },
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
           }
         ]
       },
@@ -752,7 +775,7 @@
           "calcs": [
             "lastNotNull"
           ],
-          "fields": ""
+          "fields": "/.*/"
         },
         "colorMode": "value",
         "graphMode": "none",
@@ -765,7 +788,7 @@
       "id": 9,
       "title": "Peak PTU utilization",
       "type": "stat",
-      "description": "Highest per-interval maximum utilization in the selected period. Threshold colours mirror the default alert (orange from 85%, red at 100%) and do not follow alert overrides. Azure platform metric; availability varies by model and SKU. A * deployment shows one tile per deployment.",
+      "description": "Highest per-interval maximum utilization in the selected period. Threshold colours follow configured alert thresholds when provisioned via Terraform or Bicep (defaulting to orange from 85%, red at 100%). Azure platform metric; availability varies by model and SKU. A * deployment shows one tile per deployment.",
       "datasource": {
         "type": "grafana-testdata-datasource",
         "uid": "ai-demo-data"
@@ -944,7 +967,8 @@
           "text": "*",
           "value": "*"
         },
-        "hide": 0
+        "hide": 0,
+        "description": "Filters only the agent summary and agent time-series panels. PTU panels follow the configured PTU deployment."
       },
       {
         "name": "ptuSubscription",

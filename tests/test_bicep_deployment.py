@@ -39,7 +39,7 @@ class BicepDeploymentTests(unittest.TestCase):
     def run_harness(self, action, values=None, mode="new", endpoint=None, what_if=False, business_overview=True,
                     cost_infinity=False,
                     infinity_secret=None, plugin_missing=False, infinity_scope=None, infinity_alert=True,
-                    alert_interval=None, alert_pending=None, mint_fails=False):
+                    alert_interval=None, alert_pending=None, mint_fails=False, alert_thresholds=None):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             parameter_data = parameters() if values is None else values
@@ -70,6 +70,7 @@ class BicepDeploymentTests(unittest.TestCase):
                 "TEST_INFINITY_ALERT": str(infinity_alert).lower(),
                 "TEST_ALERT_INTERVAL": str(alert_interval or ""),
                 "TEST_ALERT_PENDING": str(alert_pending if alert_pending is not None else ""),
+                "TEST_ALERT_THRESHOLDS": json.dumps(alert_thresholds) if alert_thresholds is not None else "",
                 "TEST_INFINITY_SECRET_PARAMETER": str(infinity_secret == "parameter").lower(),
                 "TEST_MINT_FAILS": str(mint_fails).lower(),
             })
@@ -175,6 +176,154 @@ class BicepDeploymentTests(unittest.TestCase):
         for dashboard in dashboards.values():
             for link in dashboard.get("links", []):
                 self.assertIn(link["url"].split("/")[2], available_uids)
+
+    def dashboard_posts(self, calls):
+        return {
+            call["body"]["dashboard"]["uid"]: call["body"]["dashboard"]
+            for call in calls["http"]
+            if call["method"] == "Post" and call["path"] == "/api/dashboards/db"
+        }
+
+    def panel_by_title(self, dashboard, title):
+        return next(panel for panel in dashboard["panels"] if panel.get("title") == title)
+
+    def override_thresholds(self, panel, regexp):
+        override = next(
+            item for item in panel["fieldConfig"]["overrides"]
+            if item["matcher"] == {"id": "byRegexp", "options": regexp}
+        )
+        return next(prop["value"]["steps"] for prop in override["properties"] if prop["id"] == "thresholds")
+
+    def test_grafana_default_thresholds_match_committed_dashboards(self):
+        for configured in (
+            None,
+            {
+                "ptuUtilizationThreshold": 85,
+                "agentFailureRateThresholdPercent": 10,
+                "agentP95LatencyThresholdMs": 5000,
+            },
+        ):
+            with self.subTest(configured=configured):
+                result, calls = self.run_harness("grafana", alert_thresholds=configured)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                dashboards = self.dashboard_posts(calls)
+                for uid, filename in (
+                    ("azure-openai-ptu", "openai-ptu.json"),
+                    ("foundry-agent-operations", "foundry-agents.json"),
+                    ("azure-ai-business-overview", "business-overview.json"),
+                ):
+                    committed = json.loads(
+                        (ROOT / "dashboards" / filename)
+                        .read_text(encoding="utf-8")
+                        .replace("${DS_AZURE_MONITOR}", "ai-observability-azure-monitor")
+                    )
+                    self.assertEqual(dashboards[uid]["panels"], committed["panels"])
+
+    def test_grafana_rewrites_thresholds_for_overrides_ptu_100_and_odd_values(self):
+        result, calls = self.run_harness(
+            "grafana",
+            alert_thresholds={
+                "ptuUtilizationThreshold": 90,
+                "agentFailureRateThresholdPercent": 12,
+                "agentP95LatencyThresholdMs": 4000,
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        dashboards = self.dashboard_posts(calls)
+        expected_ptu = [
+            {"color": "green", "value": None},
+            {"color": "orange", "value": 90},
+            {"color": "red", "value": 100},
+        ]
+        expected_failure = [
+            {"color": "green", "value": None},
+            {"color": "orange", "value": 6},
+            {"color": "red", "value": 12},
+        ]
+        expected_latency = [
+            {"color": "green", "value": None},
+            {"color": "orange", "value": 2000},
+            {"color": "red", "value": 4000},
+        ]
+        for title in ("PTU utilization - average", "PTU utilization - maximum", "Peak PTU utilization"):
+            panel = self.panel_by_title(dashboards["azure-openai-ptu"], title)
+            self.assertEqual(panel["fieldConfig"]["defaults"]["thresholds"]["steps"], expected_ptu)
+        throttled_ptu = self.panel_by_title(dashboards["azure-openai-ptu"], "Throttled (429) - period total")
+        self.assertEqual(
+            throttled_ptu["fieldConfig"]["defaults"]["thresholds"]["steps"],
+            [{"color": "green", "value": None}, {"color": "orange", "value": 1}],
+        )
+        self.assertEqual(
+            self.panel_by_title(dashboards["foundry-agent-operations"], "Agent run latency")["fieldConfig"]["defaults"]["thresholds"]["steps"],
+            expected_latency,
+        )
+        agent_summary = self.panel_by_title(dashboards["foundry-agent-operations"], "Agent summary - selected period")
+        self.assertEqual(self.override_thresholds(agent_summary, "/^FailureRatePercent$/"), expected_failure)
+        self.assertEqual(self.override_thresholds(agent_summary, "/^P95_ms$/"), expected_latency)
+        biz = dashboards["azure-ai-business-overview"]
+        self.assertEqual(self.panel_by_title(biz, "PTU utilization - average")["fieldConfig"]["defaults"]["thresholds"]["steps"], expected_ptu)
+        self.assertEqual(self.panel_by_title(biz, "Peak PTU utilization")["fieldConfig"]["defaults"]["thresholds"]["steps"], expected_ptu)
+        self.assertEqual(self.panel_by_title(biz, "Agent run latency")["fieldConfig"]["defaults"]["thresholds"]["steps"], expected_latency)
+        self.assertEqual(self.panel_by_title(biz, "Agent run failure rate")["fieldConfig"]["defaults"]["thresholds"]["steps"], expected_failure)
+        biz_summary = self.panel_by_title(biz, "Agent summary - selected period")
+        self.assertEqual(self.override_thresholds(biz_summary, "/^FailureRatePercent$/"), expected_failure)
+        self.assertEqual(self.override_thresholds(biz_summary, "/^P95_ms$/"), expected_latency)
+        for uid, titles in (
+            ("azure-openai-ptu", ("Peak PTU utilization", "Throttled (429) - period total")),
+            ("foundry-agent-operations", ("Agent summary - selected period",)),
+            ("azure-ai-business-overview", ("Agent summary - selected period", "Peak PTU utilization", "Throttled (429) - period total")),
+        ):
+            for title in titles:
+                mappings = self.panel_by_title(dashboards[uid], title)["fieldConfig"]["defaults"]["mappings"]
+                self.assertEqual(mappings[0]["options"]["match"], "null+nan")
+                self.assertEqual(mappings[0]["options"]["result"]["text"], "No data")
+                self.assertEqual(mappings[0]["options"]["result"]["color"], "text")
+
+        result, calls = self.run_harness(
+            "grafana",
+            alert_thresholds={
+                "ptuUtilizationThreshold": 100,
+                "agentFailureRateThresholdPercent": 15,
+                "agentP95LatencyThresholdMs": 2501,
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        dashboards = self.dashboard_posts(calls)
+        collapsed_ptu = [{"color": "green", "value": None}, {"color": "red", "value": 100}]
+        self.assertEqual(
+            self.panel_by_title(dashboards["azure-openai-ptu"], "Peak PTU utilization")["fieldConfig"]["defaults"]["thresholds"]["steps"],
+            collapsed_ptu,
+        )
+        self.assertEqual(
+            self.panel_by_title(dashboards["azure-ai-business-overview"], "PTU utilization - average")["fieldConfig"]["defaults"]["thresholds"]["steps"],
+            collapsed_ptu,
+        )
+        self.assertEqual(
+            self.override_thresholds(
+                self.panel_by_title(dashboards["foundry-agent-operations"], "Agent summary - selected period"),
+                "/^FailureRatePercent$/",
+            ),
+            [{"color": "green", "value": None}, {"color": "orange", "value": 7.5}, {"color": "red", "value": 15}],
+        )
+        self.assertEqual(
+            self.panel_by_title(dashboards["foundry-agent-operations"], "Agent run latency")["fieldConfig"]["defaults"]["thresholds"]["steps"],
+            [{"color": "green", "value": None}, {"color": "orange", "value": 1250.5}, {"color": "red", "value": 2501}],
+        )
+
+    def test_grafana_rejects_invalid_alert_thresholds_before_changing_anything(self):
+        for bad in (
+            {"ptuUtilizationThreshold": 0},
+            {"ptuUtilizationThreshold": 101},
+            {"agentFailureRateThresholdPercent": 0},
+            {"agentFailureRateThresholdPercent": 105},
+            {"agentP95LatencyThresholdMs": 0},
+            {"agentP95LatencyThresholdMs": "fast"},
+        ):
+            with self.subTest(bad=bad):
+                result, calls = self.run_harness("grafana", alert_thresholds=bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("alertThresholds", result.stderr)
+                self.assertEqual(calls["http"], [])
 
     def infinity_parameters(self, scope="subscription"):
         values = parameters()
@@ -555,7 +704,19 @@ class BicepTemplateTests(unittest.TestCase):
         self.assertIn("enableBusinessOverview", template["parameters"])
         self.assertIs(template["parameters"]["enableBusinessOverview"]["defaultValue"], False)
         resources = resources_of(template)
-        self.assertTrue(any(r["type"].lower() == "microsoft.insights/scheduledqueryrules" for r in resources))
+        agent_alert_rules = [r for r in resources if r["type"].lower() == "microsoft.insights/scheduledqueryrules"]
+        self.assertTrue(agent_alert_rules)
+        for rule in agent_alert_rules:
+            self.assertEqual(rule["properties"]["scopes"], ["[variables('telemetryWorkspaceResourceId')]"])
+        self.assertIn("dashboardTelemetryWorkspaceResourceId", template["variables"]["telemetryWorkspaceResourceId"])
+        self.assertEqual(
+            template["outputs"]["dashboardConfiguration"]["value"]["alertThresholds"],
+            {
+                "ptuUtilizationThreshold": "[parameters('ptuUtilizationThreshold')]",
+                "agentFailureRateThresholdPercent": "[parameters('agentFailureRateThresholdPercent')]",
+                "agentP95LatencyThresholdMs": "[parameters('agentP95LatencyThresholdMs')]",
+            },
+        )
         self.assertFalse(any(r["type"].lower().startswith("microsoft.web/") for r in resources))
         nested = [r["properties"]["template"] for r in resources
                   if r["type"].lower() == "microsoft.resources/deployments"]
