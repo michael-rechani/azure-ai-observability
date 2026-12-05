@@ -3,6 +3,13 @@ subscription_id          = "00000000-0000-0000-0000-000000000000"
 # Business overview dashboard (agent and PTU signals); it reads the telemetry workspace set in dashboard_defaults below.
 enable_business_overview = false
 
+# Optional: pass the Azure stage's alert_thresholds output so dashboard summary tiles and chart lines match your alerts.
+# alert_thresholds = {
+#   ptu_utilization_threshold            = 85
+#   agent_failure_rate_threshold_percent = 10
+#   agent_p95_latency_threshold_ms       = 5000
+# }
+
 # Opt-in direct Cost Management queries through Infinity. NOT secretless: the service principal client secret
 # is stored in Grafana and in this stage's Terraform state. Set enable_cost_infinity in the Azure stage first and
 # use its cost_infinity_* outputs. Supply the secret as TF_VAR_cost_infinity_client_secret (from the Azure stage's

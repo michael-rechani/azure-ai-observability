@@ -440,3 +440,199 @@ run "reject_grafana_endpoint_with_path" {
   }
   expect_failures = [var.grafana_endpoint]
 }
+
+run "default_thresholds_match_committed_dashboards" {
+  command = plan
+  variables {
+    enable_business_overview = true
+    dashboard_defaults = {
+      monitoring_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.OperationalInsights/workspaces/monitoring"
+    }
+  }
+  assert {
+    condition = (
+      jsondecode(grafana_dashboard.monitoring["openai_ptu"].config_json).panels ==
+      jsondecode(replace(file("${var.dashboard_directory}/openai-ptu.json"), "$${DS_AZURE_MONITOR}", grafana_data_source.azure_monitor.uid)).panels
+    )
+    error_message = "With default alert_thresholds, openai_ptu panels must match the committed dashboard JSON."
+  }
+  assert {
+    condition = (
+      jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).panels ==
+      jsondecode(replace(file("${var.dashboard_directory}/foundry-agents.json"), "$${DS_AZURE_MONITOR}", grafana_data_source.azure_monitor.uid)).panels
+    )
+    error_message = "With default alert_thresholds, foundry_agents panels must match the committed dashboard JSON."
+  }
+  assert {
+    condition = (
+      jsondecode(grafana_dashboard.monitoring["business_overview"].config_json).panels ==
+      jsondecode(replace(file("${var.dashboard_directory}/business-overview.json"), "$${DS_AZURE_MONITOR}", grafana_data_source.azure_monitor.uid)).panels
+    )
+    error_message = "With default alert_thresholds, business_overview panels must match the committed dashboard JSON."
+  }
+}
+
+run "overridden_thresholds_rewrite_panels_and_preserve_neutral_no_data" {
+  command = plan
+  variables {
+    enable_business_overview = true
+    dashboard_defaults = {
+      monitoring_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.OperationalInsights/workspaces/monitoring"
+    }
+    alert_thresholds = {
+      ptu_utilization_threshold            = 90
+      agent_failure_rate_threshold_percent = 12
+      agent_p95_latency_threshold_ms       = 4000
+    }
+  }
+  assert {
+    condition = alltrue([
+      for panel in jsondecode(grafana_dashboard.monitoring["openai_ptu"].config_json).panels :
+      panel.fieldConfig.defaults.thresholds.steps == [
+        { color = "green", value = null },
+        { color = "orange", value = 90 },
+        { color = "red", value = 100 },
+      ]
+      if contains(["PTU utilization - average", "PTU utilization - maximum", "Peak PTU utilization"], try(panel.title, ""))
+    ])
+    error_message = "PTU charts and peak tile must follow ptu_utilization_threshold."
+  }
+  assert {
+    condition = one([
+      for panel in jsondecode(grafana_dashboard.monitoring["openai_ptu"].config_json).panels :
+      panel.fieldConfig.defaults.thresholds.steps
+      if try(panel.title, "") == "Throttled (429) - period total"
+    ]) == [{ color = "green", value = null }, { color = "orange", value = 1 }]
+    error_message = "Throttled (429) tile threshold must remain fixed at 1."
+  }
+  assert {
+    condition = one([
+      for panel in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).panels :
+      panel.fieldConfig.defaults.thresholds.steps
+      if try(panel.title, "") == "Agent run latency"
+      ]) == [
+      { color = "green", value = null },
+      { color = "orange", value = 2000 },
+      { color = "red", value = 4000 },
+    ]
+    error_message = "Agent run latency chart must use half-threshold orange and alert-threshold red."
+  }
+  assert {
+    condition = one(flatten([
+      for panel in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).panels : [
+        for override in panel.fieldConfig.overrides : [
+          for prop in override.properties : prop.value if prop.id == "thresholds"
+        ]
+        if try(override.matcher.options, "") == "/^FailureRatePercent$/"
+      ]
+      if try(panel.title, "") == "Agent summary - selected period"
+      ])).steps == [
+      { color = "green", value = null },
+      { color = "orange", value = 6 },
+      { color = "red", value = 12 },
+    ]
+    error_message = "Agent summary failure rate override must follow agent_failure_rate_threshold_percent."
+  }
+  assert {
+    condition = one(flatten([
+      for panel in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).panels : [
+        for override in panel.fieldConfig.overrides : [
+          for prop in override.properties : prop.value if prop.id == "thresholds"
+        ]
+        if try(override.matcher.options, "") == "/^P95_ms$/"
+      ]
+      if try(panel.title, "") == "Agent summary - selected period"
+      ])).steps == [
+      { color = "green", value = null },
+      { color = "orange", value = 2000 },
+      { color = "red", value = 4000 },
+    ]
+    error_message = "Agent summary p95 latency override must follow agent_p95_latency_threshold_ms."
+  }
+  assert {
+    condition = (
+      one([
+        for panel in jsondecode(grafana_dashboard.monitoring["business_overview"].config_json).panels :
+        panel.fieldConfig.defaults.thresholds.steps if try(panel.title, "") == "Agent run failure rate"
+      ]) == [{ color = "green", value = null }, { color = "orange", value = 6 }, { color = "red", value = 12 }] &&
+      one([
+        for panel in jsondecode(grafana_dashboard.monitoring["business_overview"].config_json).panels :
+        panel.fieldConfig.defaults.thresholds.steps if try(panel.title, "") == "Peak PTU utilization"
+      ]) == [{ color = "green", value = null }, { color = "orange", value = 90 }, { color = "red", value = 100 }]
+    )
+    error_message = "Business overview charts and tiles must follow all configured alert thresholds."
+  }
+  assert {
+    condition = alltrue(flatten([
+      for key in ["openai_ptu", "foundry_agents", "business_overview"] : [
+        for panel in jsondecode(grafana_dashboard.monitoring[key].config_json).panels : (
+          panel.fieldConfig.defaults.mappings[0].options.match == "null+nan" &&
+          panel.fieldConfig.defaults.mappings[0].options.result.text == "No data" &&
+          panel.fieldConfig.defaults.mappings[0].options.result.color == "text"
+        )
+        if try(panel.type, "") == "stat"
+      ]
+    ]))
+    error_message = "Every stat tile must preserve neutral No data mapping after threshold rewriting."
+  }
+}
+
+run "ptu_100_collapses_step_and_odd_thresholds_use_exact_half" {
+  command = plan
+  variables {
+    enable_business_overview = true
+    dashboard_defaults = {
+      monitoring_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.OperationalInsights/workspaces/monitoring"
+    }
+    alert_thresholds = {
+      ptu_utilization_threshold            = 100
+      agent_failure_rate_threshold_percent = 15
+      agent_p95_latency_threshold_ms       = 2501
+    }
+  }
+  assert {
+    condition = alltrue([
+      for panel in jsondecode(grafana_dashboard.monitoring["openai_ptu"].config_json).panels :
+      panel.fieldConfig.defaults.thresholds.steps == [
+        { color = "green", value = null },
+        { color = "red", value = 100 },
+      ]
+      if contains(["PTU utilization - average", "PTU utilization - maximum", "Peak PTU utilization"], try(panel.title, ""))
+    ])
+    error_message = "When ptu_utilization_threshold is 100, orange and red must collapse into a single red step at 100."
+  }
+  assert {
+    condition = one([
+      for panel in jsondecode(grafana_dashboard.monitoring["business_overview"].config_json).panels :
+      panel.fieldConfig.defaults.thresholds.steps if try(panel.title, "") == "Agent run failure rate"
+      ]) == [
+      { color = "green", value = null },
+      { color = "orange", value = 7.5 },
+      { color = "red", value = 15 },
+    ]
+    error_message = "Odd failure-rate thresholds must derive an exact half-step orange threshold matching PowerShell."
+  }
+  assert {
+    condition = one([
+      for panel in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).panels :
+      panel.fieldConfig.defaults.thresholds.steps if try(panel.title, "") == "Agent run latency"
+      ]) == [
+      { color = "green", value = null },
+      { color = "orange", value = 1250.5 },
+      { color = "red", value = 2501 },
+    ]
+    error_message = "Odd p95 latency thresholds must derive an exact half-step orange threshold matching PowerShell."
+  }
+}
+
+run "reject_invalid_alert_thresholds" {
+  command = plan
+  variables {
+    alert_thresholds = {
+      ptu_utilization_threshold            = 101
+      agent_failure_rate_threshold_percent = 0
+      agent_p95_latency_threshold_ms       = -10
+    }
+  }
+  expect_failures = [var.alert_thresholds]
+}

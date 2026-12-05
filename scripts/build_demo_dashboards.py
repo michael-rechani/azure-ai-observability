@@ -97,10 +97,11 @@ AGENT_DATA = {
     7: "Evaluator,EvaluatedSamples,PassRatePercent,AverageScore,PassedSamples,FailedSamples,InvalidSamples\ngroundedness,80,90,0.84,72,8,0\n",
     8: "DependencyType,Dependency,ObservedCalls,FailedCalls,P95_ms\nHTTP,search.contoso.com,120,2,340\nHTTP,storage.contoso.com,86,1,210\n",
 }
-# Whole-period figures consistent with the charts: total runs, failed share of runs, and a p95 within the per-interval p95 range.
+# Whole-period figures consistent with the charts: total runs, failed share of runs, a p95 within the
+# per-interval p95 range, and a deterministic latest observed timestamp.
 AGENT_DATA[9] = (
-    "ObservedRuns,FailureRatePercent,P95_ms\n"
-    f"{sum(AGENT_RUN_COUNTS)},{100 * sum(AGENT_DATA[2][1][1]) / sum(AGENT_RUN_COUNTS):.2f},1260\n"
+    "ObservedRuns,FailureRatePercent,P95_ms,LastObserved\n"
+    f"{sum(AGENT_RUN_COUNTS)},{100 * sum(AGENT_DATA[2][1][1]) / sum(AGENT_RUN_COUNTS):.2f},1260,2026-04-01T12:00:00Z\n"
 )
 
 BUSINESS_DATA = {

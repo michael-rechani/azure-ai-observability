@@ -4,9 +4,15 @@
 
 Monitor existing **Microsoft Foundry** and **Azure OpenAI provisioned throughput (PTUs)** with separate dashboards backed by Azure Managed Grafana, Azure Monitor, and Application Insights / Log Analytics.
 
-**Choose your deployment:** [Terraform](#deploy-with-terraform) · [Bicep](#deploy-with-bicep)
+## Start here
 
-New to Azure or this repository? Start with the [step-by-step deployment guide](docs/getting-started.md).
+New to Azure or this repository? Follow the [step-by-step deployment guide](docs/getting-started.md). Otherwise pick the path that fits your setup:
+
+| Path | Best for | Where to start |
+| --- | --- | --- |
+| **Use existing Grafana** | Importing dashboards into an existing Grafana instance or monitoring setup | [Existing monitoring infrastructure](docs/setup.md#use-existing-monitoring-infrastructure-instead) · [Manual import](docs/setup.md#manual-data-source-and-dashboard-import) |
+| **Deploy with Terraform** | Provisioning Azure monitoring resources and Grafana dashboards across two Terraform stages | [Deploy with Terraform](#deploy-with-terraform) · [Terraform guide](docs/terraform.md) |
+| **Deploy with Bicep** | Provisioning with Bicep and the PowerShell 7 Grafana helper (no Terraform or Python needed) | [Deploy with Bicep](#deploy-with-bicep) · [Bicep guide](docs/bicep.md) |
 
 ## Dashboards
 
@@ -97,7 +103,7 @@ Existing Foundry/OpenAI accounts and deployments are monitored, not created or r
 | Foundry agents | Period summary tile (runs, failure rate, p95 latency), run latency percentiles and failures with warning thresholds, tool performance, token usage, trace IDs, observed telemetry counts, optional agent-name filter | Application Insights instrumentation matching the documented contract. The agent filter narrows the run charts and the summary tile, not tool, model, evaluation or dependency panels |
 | Foundry model usage | OpenAI requests and inference tokens on a selected Foundry account | OpenAI-specific metrics; not a universal endpoint for all Foundry model providers |
 | Estimated token cost | Per-model table of tokens × list price on the Foundry overview, with no secret | An estimate, not billed cost: prices are a table you maintain in `queries/model-prices.kql`, prompt caching overstates input, and PTU, batch, regional and negotiated pricing are not covered. See [cost interpretation](docs/costs.md#native-estimate-from-azure-monitor-metrics-no-secret) |
-| Billed cost, direct query (opt-in) | Grafana's Infinity plugin queries the Cost Management API directly for month-to-date, daily, per-account and per-meter actual cost, with the `azure-ai-costs-infinity` dashboard. No cluster or storage | **Not secretless:** it needs a service principal client secret that Grafana stores (and Terraform state records) and you must rotate. The deployment creates the principal and a read-only custom role (`Microsoft.CostManagement/query/read` only), but it needs Entra app-registration rights. A shared identity, so anyone who can edit queries on the data source inherits its cost access. Throttled live API, 31-day daily limit, no stored history. See [direct queries with Infinity](docs/costs.md#direct-cost-management-queries-with-infinity-opt-in) for its validation status |
+| Billed cost, direct query (opt-in) | Grafana's Infinity plugin queries the Cost Management API directly for month-to-date, daily, per-account and per-meter actual cost, with the `azure-ai-costs-infinity` dashboard. No cluster or storage | **Not secretless:** it needs a service principal client secret that Grafana stores (and Terraform state records) and you must rotate. The deployment creates the principal and a read-only custom role (`Microsoft.CostManagement/query/read` only), but it needs Entra app-registration rights. A shared identity, so anyone who can edit queries on the data source inherits its cost access. Throttled live API, 31-day daily limit, no stored history. See [direct queries with Infinity](docs/costs.md#direct-cost-management-queries-with-infinity-opt-in) and [cost validation history](docs/cost-validation.md) |
 | Evaluations | Optional evaluator score / pass-fail dashboard | Publish evaluation events explicitly; this repo does not run evaluations |
 | Azure OpenAI PTUs | Peak utilization and 429 tiles, Utilization V2 with 85% and 100% thresholds, requests by status, 429s, input/output tokens, gateway latency, cache hit rate, and the deployments reporting utilization | Existing provisioned deployments and supported metric definitions. Allocated PTUs and regional quota are not exposed by Azure Monitor or Resource Graph |
 | Alerting | Per-deployment PTU utilization and 429 metric alerts; opt-in agent failure-rate, p95 latency, and heartbeat alerts | Agent rules require matching telemetry; heartbeat also requires guaranteed expected traffic |
@@ -119,12 +125,11 @@ This repository combines deployable Terraform or Bicep monitoring infrastructure
 infra/       Bicep monitoring resources, access, alerts, budget and optional cost route
 terraform/   Native Azure resources and Grafana data source/dashboard deployment
 dashboards/  Importable Foundry, agent, PTU, business overview, and opt-in cost dashboard
-demo/        Local-only Grafana layout preview (TestData, no Azure connection)
-docs/images/ README screenshots (rendered from the local preview) and the architecture diagram
+docs/images/ Dashboard screenshots and the architecture diagram
 queries/     Workspace KQL and the Azure Resource Graph inventory query (accounts, projects, ML workspaces)
 scripts/     Bicep/Grafana deployment helper and optional dashboard generators
 examples/    Synthetic OpenTelemetry example (no model calls)
-docs/        Setup, coverage, telemetry contract, and alert runbooks
+docs/        Setup, deployment, coverage, telemetry contract, alert runbooks, and cost guides (costs.md, cost-validation.md)
 tests/       Dashboard structure, units, filtering, and reproducibility checks
 ```
 
@@ -133,7 +138,6 @@ tests/       Dashboard structure, units, filtering, and reproducibility checks
 Python is used for these optional offline tests, dashboard generation, and the sample telemetry application—not for either deployment path:
 ```powershell
 python .\scripts\build_dashboards.py
-python .\scripts\build_demo_dashboards.py
 python -m unittest discover -s .\tests -v
 az bicep build --file .\infra\main.bicep --outfile "$env:TEMP\ai-observability-main.json"
 az bicep build-params --file .\infra\main.example.bicepparam --outfile "$env:TEMP\ai-observability-params.json"
@@ -163,10 +167,3 @@ To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md). For repository security c
 - [Application Insights agent monitoring and Grafana views](https://learn.microsoft.com/azure/azure-monitor/app/agents-view)
 - [Azure Managed Grafana Azure Monitor integration](https://learn.microsoft.com/azure/managed-grafana/how-to-connect-azure-monitor)
 - [Azure Cost Management query API](https://learn.microsoft.com/rest/api/cost-management/query/usage)
-
-<details>
-<summary>Optional local layout preview</summary>
-
-This preview draws the dashboards from Grafana TestData sample series. It does not connect to Azure, deploy anything or validate live data. With Docker Compose installed, run `docker compose -f .\demo\docker-compose.yml up -d`, open [Grafana at localhost:3100](http://127.0.0.1:3100), and open the **Azure AI Observatory** folder. The preview listens on localhost with anonymous Viewer access; never expose it publicly. Stop it with `docker compose -f .\demo\docker-compose.yml down`.
-
-</details>
