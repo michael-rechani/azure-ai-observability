@@ -7,7 +7,7 @@ The dashboards query workspace tables `AppRequests`, `AppDependencies`, and opti
 | Span | Attribute | Expected value |
 | --- | --- | --- |
 | Agent execution | `gen_ai.operation.name` | `invoke_agent` |
-| Agent execution | `gen_ai.agent.name` | Actual agent name. The dashboards' optional `agent` control matches it case-insensitively and exactly (see [Reading the dashboards](setup.md#reading-the-dashboards)) |
+| Agent execution | `gen_ai.agent.name` | Actual agent name. The dashboards' optional `agent` control matches it case-insensitively and exactly on agent run panels; child spans and custom events do not reliably carry this attribute across SDKs, so those panels stay workspace-wide and are labelled `(all agents)` (see [Reading the dashboards](setup.md#reading-the-dashboards)) |
 | Tool execution | `gen_ai.operation.name` | `execute_tool` |
 | Tool execution | `gen_ai.tool.name` | Actual tool name |
 | Model request | `gen_ai.operation.name` | `chat` or `text_completion`; for Foundry prompt agents, the `invoke_agent` span itself carries the usage |
@@ -17,7 +17,7 @@ The dashboards query workspace tables `AppRequests`, `AppDependencies`, and opti
 
 These follow OpenTelemetry GenAI naming conventions, but **instrumentation and exporter versions can differ**. Verify attributes in `Properties` with a known execution and map SDK-specific attributes if necessary. The generic Azure Monitor exporter alone does not instrument every agent framework.
 
-Use properly nested spans to preserve the trace/OperationId and parent IDs. Mark failures with OpenTelemetry `StatusCode.ERROR`; do not catch and silently convert failures to success. Attach numeric usage only when returned by the provider. Do not estimate missing token counts as zero. The token panel counts `chat` and `text_completion` spans, and counts an `invoke_agent` span's usage only when no `chat` or `text_completion` span in the same trace carries usage, so a framework that reports tokens on both the agent span and its child model spans is not counted twice. Spans without usage appear as missing usage; a failed `invoke_agent` span with no usage is not counted as missing, because the run may never have reached the model.
+Use properly nested spans to preserve the trace/OperationId and parent IDs. Mark failures with OpenTelemetry `StatusCode.ERROR`; do not catch and silently convert failures to success. Attach numeric usage only when returned by the provider. Do not estimate missing token counts as zero. The token panel counts `chat` and `text_completion` spans, and counts an `invoke_agent` span's usage only when no `chat` or `text_completion` span in the same trace carries usage, so a framework that reports tokens on both the agent span and its child model spans is not counted twice. Time buckets in which no spans reported input or output tokens keep those sums as null rather than coercing them to zero, and spans without usage appear in `MissingUsageSpans`; a failed `invoke_agent` span with no usage is not counted as missing, because the run may never have reached the model.
 
 The queries use `ItemCount` for sampled request totals. Trace percentile calculations reflect retained spans, not guaranteed population percentiles. Tail sampling, ingestion caps, missing spans, and duplicate instrumentation can change results. The sample uses 100% sampling for demonstration; configure sampling for your production workload.
 

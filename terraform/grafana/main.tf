@@ -94,13 +94,102 @@ locals {
       local.business_ptu_defaults,
     )
   }
+
+  ptu_threshold_steps = concat(
+    [{ color = "green", value = tonumber(null) }],
+    var.alert_thresholds.ptu_utilization_threshold == 100 ? [] : [{ color = "orange", value = var.alert_thresholds.ptu_utilization_threshold }],
+    [{ color = "red", value = 100 }],
+  )
+  failure_rate_threshold_steps = [
+    { color = "green", value = tonumber(null) },
+    { color = "orange", value = var.alert_thresholds.agent_failure_rate_threshold_percent / 2 },
+    { color = "red", value = var.alert_thresholds.agent_failure_rate_threshold_percent },
+  ]
+  p95_latency_threshold_steps = [
+    { color = "green", value = tonumber(null) },
+    { color = "orange", value = var.alert_thresholds.agent_p95_latency_threshold_ms / 2 },
+    { color = "red", value = var.alert_thresholds.agent_p95_latency_threshold_ms },
+  ]
+  panel_default_thresholds = {
+    "PTU utilization - average" = local.ptu_threshold_steps
+    "PTU utilization - maximum" = local.ptu_threshold_steps
+    "Peak PTU utilization"      = local.ptu_threshold_steps
+    "Agent run latency"         = local.p95_latency_threshold_steps
+    "Agent run failure rate"    = local.failure_rate_threshold_steps
+  }
+  override_thresholds = {
+    "/^FailureRatePercent$/" = local.failure_rate_threshold_steps
+    "/^P95_ms$/"             = local.p95_latency_threshold_steps
+  }
+  expected_threshold_target_counts = {
+    openai_ptu        = 3
+    foundry_agents    = 3
+    business_overview = 6
+  }
+  matched_threshold_target_counts = {
+    for key, dashboard in local.source_dashboards :
+    key => (
+      length([
+        for panel in dashboard.panels : panel
+        if contains(keys(local.panel_default_thresholds), try(panel.title, ""))
+      ]) +
+      length(flatten([
+        for panel in dashboard.panels : [
+          for override in try(panel.fieldConfig.overrides, []) : [
+            for prop in try(override.properties, []) : prop
+            if prop.id == "thresholds"
+          ]
+          if try(override.matcher.id, "") == "byRegexp" && contains(keys(local.override_thresholds), try(override.matcher.options, ""))
+        ]
+        if try(panel.title, "") == "Agent summary - selected period"
+      ]))
+    )
+  }
+  dashboards_with_thresholds = {
+    for key, dashboard in local.source_dashboards :
+    key => merge(dashboard, {
+      panels = [
+        for panel in dashboard.panels : jsondecode(
+          contains(keys(local.panel_default_thresholds), try(panel.title, "")) ? jsonencode(merge(panel, {
+            fieldConfig = merge(panel.fieldConfig, {
+              defaults = merge(panel.fieldConfig.defaults, {
+                thresholds = merge(panel.fieldConfig.defaults.thresholds, {
+                  steps = local.panel_default_thresholds[panel.title]
+                })
+              })
+            })
+            })) : (
+            try(panel.title, "") == "Agent summary - selected period" ? jsonencode(merge(panel, {
+              fieldConfig = merge(panel.fieldConfig, {
+                overrides = [
+                  for override in panel.fieldConfig.overrides : jsondecode(
+                    (try(override.matcher.id, "") == "byRegexp" && contains(keys(local.override_thresholds), try(override.matcher.options, ""))) ? jsonencode(merge(override, {
+                      properties = [
+                        for prop in override.properties : jsondecode(
+                          prop.id == "thresholds" ? jsonencode(merge(prop, {
+                            value = merge(prop.value, {
+                              steps = local.override_thresholds[override.matcher.options]
+                            })
+                          })) : jsonencode(prop)
+                        )
+                      ]
+                    })) : jsonencode(override)
+                  )
+                ]
+              })
+            })) : jsonencode(panel)
+          )
+        )
+      ]
+    })
+  }
 }
 
 resource "grafana_dashboard" "monitoring" {
   for_each = local.dashboard_files
   config_json = replace(
     replace(
-      jsonencode(merge(local.source_dashboards[each.key], {
+      jsonencode(merge(local.dashboards_with_thresholds[each.key], {
         links = [
           for link in try(local.source_dashboards[each.key].links, []) :
           link if contains(local.dashboard_uids, split("/", link.url)[2])
@@ -137,6 +226,10 @@ resource "grafana_dashboard" "monitoring" {
         contains([for variable in local.source_dashboards[each.key].templating.list : variable.name if variable.type == "textbox"], name)
       ])
       error_message = "Each configured dashboard default must match a textbox variable in the selected dashboard JSON."
+    }
+    precondition {
+      condition     = contains(keys(local.expected_threshold_target_counts), each.key) ? local.matched_threshold_target_counts[each.key] == local.expected_threshold_target_counts[each.key] : true
+      error_message = "Every expected threshold-bearing panel and override must exist in the selected dashboard JSON."
     }
   }
 }

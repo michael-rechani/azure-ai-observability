@@ -195,6 +195,26 @@ variable "enable_agent_alerts" {
   default     = false
 }
 
+variable "agent_alerts_workspace_resource_id" {
+  description = "Optional existing Log Analytics workspace ARM ID for agent log alerts; when null, alerts target the monitoring workspace created by this stack. Must also be listed in existing_telemetry_workspace_ids when set."
+  type        = string
+  default     = null
+  validation {
+    condition = var.agent_alerts_workspace_resource_id == null ? true : can(regex(
+      "(?i)^/subscriptions/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/resourcegroups/[^/]+/providers/microsoft\\.operationalinsights/workspaces/[^/]+$",
+      var.agent_alerts_workspace_resource_id
+    ))
+    error_message = "agent_alerts_workspace_resource_id must be a valid Log Analytics workspace ARM resource ID."
+  }
+  validation {
+    condition = var.agent_alerts_workspace_resource_id == null ? true : contains(
+      [for id in var.existing_telemetry_workspace_ids : lower(id)],
+      lower(var.agent_alerts_workspace_resource_id)
+    )
+    error_message = "agent_alerts_workspace_resource_id must also be listed in existing_telemetry_workspace_ids so Grafana has Log Analytics Reader access on the same workspace."
+  }
+}
+
 variable "agent_minimum_runs_for_failure_rate" {
   description = "Minimum sampled agent runs in ten minutes before calculating a failure rate."
   type        = number

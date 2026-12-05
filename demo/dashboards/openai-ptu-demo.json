@@ -744,7 +744,56 @@
           "unit": "percent",
           "noValue": "No data"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Deployment$/"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Last$/"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Max$/"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Mean$/"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "showHeader": true
@@ -790,7 +839,7 @@
       "id": 13,
       "title": "Peak PTU utilization",
       "type": "stat",
-      "description": "Highest per-interval maximum utilization in the selected period. Threshold colours mirror the default alert (orange from 85%, red at 100%) and do not follow alert overrides. Azure platform metric; availability varies by model and SKU. A * deployment shows one tile per deployment.",
+      "description": "Highest per-interval maximum utilization in the selected period. Threshold colours follow configured alert thresholds when provisioned via Terraform or Bicep (defaulting to orange from 85%, red at 100%). Azure platform metric; availability varies by model and SKU. A * deployment shows one tile per deployment.",
       "datasource": {
         "type": "grafana-testdata-datasource",
         "uid": "ai-demo-data"

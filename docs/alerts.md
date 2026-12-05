@@ -6,15 +6,15 @@
 | --- | --- | --- |
 | PTU utilization | Average utilization V2 >= 85% over five minutes, evaluated every minute | Each configured deployment dimension |
 | PTU throttling | Total requests with StatusCode `429` > 0 over five minutes, evaluated every minute | Each configured deployment dimension |
-| Agent failure rate | Optional; more than configured threshold after minimum run count, evaluated every five minutes | Agent name in `AppRequests` or `AppDependencies` |
-| Agent p95 latency | Optional; retained-span p95 above configured milliseconds, evaluated every five minutes | Agent name in `AppRequests` or `AppDependencies` |
-| Agent heartbeat | Optional; fewer than expected runs in 15 minutes, evaluated every five minutes | Monitoring workspace |
+| Agent failure rate | Optional; more than configured threshold after minimum run count, evaluated every five minutes | Agent name in `AppRequests` or `AppDependencies` (configured telemetry workspace) |
+| Agent p95 latency | Optional; retained-span p95 above configured milliseconds, evaluated every five minutes | Agent name in `AppRequests` or `AppDependencies` (configured telemetry workspace) |
+| Agent heartbeat | Optional; fewer than expected runs in 15 minutes, evaluated every five minutes | Configured telemetry workspace (monitoring workspace by default) |
 
 These are stateful Azure Monitor alerts with auto-mitigation and an email action group. The utilization threshold is configurable. Multiple named deployments are evaluated as separate time series, not an average that hides a saturated deployment. Deployment dimension values must be explicit provisioned deployment names.
 
 The default utilization rule averages other dimensions (including stream type); the dashboard's maximum panel complements it. Adjust the aggregation or dimensions if your traffic mix requires a different saturation signal. Tune 429 thresholds for expected bursts and retry policy to reduce noise.
 
-The dashboards colour their tiles and chart lines from these same defaults (85% and 100% for PTU utilization, 5% and 10% for failure rate, 2.5 s and 5 s for p95 latency, any 429), but the colours are fixed and do not follow a threshold you override here. See [Reading the dashboards](setup.md#reading-the-dashboards).
+The dashboards colour their summary tiles and dashed chart threshold lines from these same thresholds (by default: 85% and 100% for PTU utilization, 5% and 10% for failure rate, 2.5 s and 5 s for p95 latency, and 1 for any 429). When deployed via Bicep (`scripts/provision_grafana.ps1`) or Terraform (`terraform/grafana` with `alert_thresholds`), those threshold lines and tile colours automatically follow any custom PTU utilization, failure-rate, or p95 latency thresholds you configure. Manually imported JSON keeps the committed defaults. See [Reading the dashboards](setup.md#reading-the-dashboards).
 
 **Live behaviour.** Each stack creates two PTU rules, utilization and throttling. In an earlier Lab run on a real provisioned deployment, both rules fired on both the Bicep and the Terraform stack. A later run on the Terraform stack, against a small `GlobalProvisionedManaged` deployment, measured the timing:
 
@@ -49,7 +49,12 @@ The KQL rules read both `AppRequests` and `AppDependencies` and match spans with
 
 No server-side Foundry spans were observed in the connected Application Insights resource in the Lab test (see [agent telemetry](telemetry.md#what-foundry-did-and-did-not-emit)), so these rules measure the calling application's instrumentation. An agent invoked by an uninstrumented caller is invisible to them.
 
-The included agent rules always query the **new monitoring workspace**, even when a dashboard is configured to read an existing telemetry workspace. If your agents send data elsewhere, route the telemetry to the monitoring workspace or create separate alert rules scoped to the existing workspace; otherwise the heartbeat can report missing runs incorrectly.
+By default, the included agent rules query the **new monitoring workspace**, and both deployment paths let you align them with an existing telemetry workspace so alerts and dashboards inspect the same logs:
+
+- **Bicep:** When `dashboardTelemetryWorkspaceResourceId` is set, the agent alert rules automatically target that workspace instead of the new monitoring workspace.
+- **Terraform:** Set `agent_alerts_workspace_resource_id` in `terraform/azure` (must also be listed in `existing_telemetry_workspace_ids`) to target an existing telemetry workspace; leave it `null` to target the new monitoring workspace.
+
+If your agents send data to a different workspace than the one targeted by the alert rules, the heartbeat rule can still report missing runs incorrectly.
 
 Evaluation pass-rate regression and dependency failures are visible through workspace queries/dashboards but are not provisioned as alert rules; after confirming the relevant evaluator/dependency event schema, configure Azure Monitor scheduled-query rules or Grafana alert rules for:
 

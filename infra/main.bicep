@@ -134,10 +134,11 @@ param foundryDashboardAccount DashboardAccount?
 @description('Initial account and deployment controls for the OpenAI PTU dashboard.')
 param ptuDashboardAccount DashboardAccount?
 
-@description('Existing telemetry workspace ARM ID, or empty to use the new monitoring workspace.')
+@description('Existing telemetry workspace ARM ID for dashboards and agent alerts, or empty to use the new monitoring workspace.')
 param dashboardTelemetryWorkspaceResourceId string = ''
 
 var suffix = uniqueString(resourceGroup().id)
+var telemetryWorkspaceResourceId = empty(dashboardTelemetryWorkspaceResourceId) ? workspace.id : dashboardTelemetryWorkspaceResourceId
 var monitoringReaderRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '43d0d8ad-25c7-4714-9337-8ba259a9fe05')
 var logAnalyticsReaderRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '73c42c96-874c-492b-b04d-ab87d138a893')
 var grafanaAdminRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '22926164-76b3-42b3-bc55-97df8dab3e41')
@@ -339,7 +340,7 @@ resource agentAlerts 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for 
     enabled: true
     evaluationFrequency: 'PT5M'
     windowSize: rule.window
-    scopes: [workspace.id]
+    scopes: [telemetryWorkspaceResourceId]
     severity: 2
     autoMitigate: true
     skipQueryValidation: false
@@ -414,9 +415,14 @@ output applicationInsightsResourceId string = insights.id
 output actionGroupResourceId string = actionGroup.id
 output dashboardConfiguration object = {
   monitoringWorkspaceResourceId: workspace.id
-  telemetryWorkspaceResourceId: empty(dashboardTelemetryWorkspaceResourceId) ? workspace.id : dashboardTelemetryWorkspaceResourceId
+  telemetryWorkspaceResourceId: telemetryWorkspaceResourceId
   foundryAccount: foundryDashboardAccount
   ptuAccount: ptuDashboardAccount
+  alertThresholds: {
+    ptuUtilizationThreshold: ptuUtilizationThreshold
+    agentFailureRateThresholdPercent: agentFailureRateThresholdPercent
+    agentP95LatencyThresholdMs: agentP95LatencyThresholdMs
+  }
   enableBusinessOverview: enableBusinessOverview
   enableCostInfinityDashboard: enableCostInfinity
   enableCostInfinityAlert: enableCostInfinity && enableCostInfinityAlert

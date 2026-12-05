@@ -15,8 +15,15 @@ ModelSpans
 | where Operation != "invoke_agent" or OperationId !in (TracesWithModelUsage)
 | where Operation != "invoke_agent"
     or isnotnull(InputTokens) or isnotnull(OutputTokens) or Success != false
-| summarize InputTokens = sum(InputTokens * ItemCount),
-    OutputTokens = sum(OutputTokens * ItemCount),
+| summarize InputTokenSum = sum(InputTokens * ItemCount),
+    InputTokenSpans = countif(isnotnull(InputTokens)),
+    OutputTokenSum = sum(OutputTokens * ItemCount),
+    OutputTokenSpans = countif(isnotnull(OutputTokens)),
     MissingUsageSpans = countif(isnull(InputTokens) or isnull(OutputTokens))
     by bin(TimeGenerated, $__interval), Model
+| project TimeGenerated,
+    Model,
+    InputTokens = iff(InputTokenSpans > 0, InputTokenSum, long(null)),
+    OutputTokens = iff(OutputTokenSpans > 0, OutputTokenSum, long(null)),
+    MissingUsageSpans
 | order by TimeGenerated asc

@@ -46,12 +46,15 @@ def validate_config(config):
     uuid.UUID(workspace.split("/")[2])
 
 
-def textbox(name, value, label=None):
-    return {
+def textbox(name, value, label=None, description=None):
+    variable = {
         "name": name, "label": label or name, "type": "textbox",
         "query": value, "current": {"text": value, "value": value},
         "hide": 0,
     }
+    if description:
+        variable["description"] = description
+    return variable
 
 
 def panel(number, title, target, unit="short", kind="timeseries", description=""):
@@ -289,7 +292,7 @@ def set_thresholds(item, *steps, soft_max=None):
 
 
 def stat_panel(number, title, target, position, description, unit="short",
-               calcs=("lastNotNull",), text_mode="auto", graph_mode="none"):
+               calcs=("lastNotNull",), text_mode="auto", graph_mode="none", fields=""):
     item = panel(number, title, target, unit, "stat", description)
     item["gridPos"] = position
     item["fieldConfig"]["defaults"].update({
@@ -300,7 +303,7 @@ def stat_panel(number, title, target, position, description, unit="short",
         }}],
     })
     item["options"] = {
-        "reduceOptions": {"values": False, "calcs": list(calcs), "fields": ""},
+        "reduceOptions": {"values": False, "calcs": list(calcs), "fields": fields},
         "colorMode": "value", "graphMode": graph_mode, "textMode": text_mode,
         "justifyMode": "center", "orientation": "auto",
     }
@@ -310,11 +313,14 @@ def stat_panel(number, title, target, position, description, unit="short",
 def agent_summary_panel(number, position):
     item = stat_panel(
         number, "Agent summary - selected period", logs("agent-summary.kql", table=True), position,
-        "Whole-period figures over retained invoke_agent spans for the selected agent. Runs are weighted by "
-        "ItemCount, the failure rate uses runs with a known outcome, and p95 is taken over retained spans "
-        "without sampling weights. No data is not evidence of health: the agent may be idle, sampled out or "
-        "uninstrumented. Threshold colours mirror the default alerts.",
+        "Whole-period figures over retained invoke_agent spans for the selected agent, plus the time of the "
+        "most recent observed run in the selected period. Runs are weighted by ItemCount, the failure rate "
+        "uses runs with a known outcome, and p95 is taken over retained spans without sampling weights. No "
+        "data is not evidence of health: the agent may be idle, sampled out or uninstrumented. Threshold "
+        "colours follow configured alert thresholds when provisioned via Terraform or Bicep (or the default "
+        "alerts when imported directly).",
         text_mode="value_and_name",
+        fields="/.*/",
     )
     override(item, "/^ObservedRuns$/", {
         "displayName": "Observed runs", "color": {"mode": "fixed", "fixedColor": "blue"},
@@ -327,6 +333,10 @@ def agent_summary_panel(number, position):
         "displayName": "P95 latency", "unit": "ms",
         "thresholds": thresholds((2500, "orange"), (5000, "red")),
     })
+    override(item, "/^LastObserved$/", {
+        "displayName": "Last observed", "unit": "dateTimeFromNow",
+        "color": {"mode": "fixed", "fixedColor": "text"},
+    })
     return item
 
 
@@ -336,9 +346,10 @@ def ptu_summary_panels(first_number, positions, variable_prefix=""):
         first_number, "Peak PTU utilization",
         metric("AzureOpenAIProvisionedManagedUtilizationV2", "Maximum", variable_prefix=variable_prefix),
         positions[0],
-        "Highest per-interval maximum utilization in the selected period. Threshold colours mirror the default "
-        "alert (orange from 85%, red at 100%) and do not follow alert overrides. Azure platform metric; "
-        "availability varies by model and SKU. A * deployment shows one tile per deployment.",
+        "Highest per-interval maximum utilization in the selected period. Threshold colours follow "
+        "configured alert thresholds when provisioned via Terraform or Bicep (defaulting to orange from "
+        "85%, red at 100%). Azure platform metric; availability varies by model and SKU. A * deployment "
+        "shows one tile per deployment.",
         unit="percent", calcs=("max",), graph_mode="area",
     )
     set_thresholds(peak, (85, "orange"), (100, "red"))
@@ -457,6 +468,8 @@ def build(config):
         {"id": "reduce", "options": {"mode": "seriesToRows", "reducers": ["lastNotNull", "max", "mean"]}},
         {"id": "organize", "options": {"renameByName": {"Field": "Deployment", "Last *": "Last"}}},
     ]
+    for field, width in (("Deployment", 260), ("Last", 115), ("Max", 115), ("Mean", 115)):
+        override(ptu["panels"][-1], f"/^{field}$/", {"custom.width": width})
     ptu["panels"].append({
         "id": 12, "type": "text", "title": "Cost and quota",
         "description": "Use Azure Cost Management for actual billed and amortized reservation costs.",
@@ -476,7 +489,8 @@ def build(config):
         fixed_color(ptu["panels"][index], color)
     override(ptu["panels"][2], "/.*200.*/", {"color": {"mode": "fixed", "fixedColor": "green"}})
     override(ptu["panels"][2], "/.*429.*/", {"color": {"mode": "fixed", "fixedColor": "orange"}})
-    # Dashboard thresholds mirror the default alert thresholds (docs/alerts.md); they do not follow IaC overrides.
+    # Default threshold steps mirror the default alert thresholds (docs/alerts.md); Terraform and Bicep
+    # provisioning rewrite them at deploy time when alert thresholds are overridden.
     for index in (0, 1):
         set_thresholds(ptu["panels"][index], (85, "orange"), (100, "red"), soft_max=100)
     add_summary_row(ptu["panels"], ptu_summary_panels(13, (
@@ -486,14 +500,20 @@ def build(config):
     agent_specs = [
         ("Agent run latency", "agent-latency.kql", "ms", False),
         ("Agent runs per interval and failures", "agent-runs.kql", "short", False),
-        ("Tool performance", "tool-performance.kql", "short", True),
-        ("Model token usage and missing usage spans", "model-tokens.kql", "short", False),
-        ("Failed operations - trace IDs", "failed-operations.kql", "short", True),
-        ("Observed instrumentation", "telemetry-coverage.kql", "short", False),
-        ("Evaluation results (optional custom events)", "evaluations.kql", "short", True),
+        ("Tool performance (all agents)", "tool-performance.kql", "short", True),
+        ("Model token usage and missing usage spans (all agents)", "model-tokens.kql", "short", False),
+        ("Failed operations - trace IDs (all agents)", "failed-operations.kql", "short", True),
+        ("Observed instrumentation (all agents)", "telemetry-coverage.kql", "short", False),
+        ("Evaluation results - optional custom events (all agents)", "evaluations.kql", "short", True),
     ]
     agents = dashboard("foundry-agent-operations", "Foundry - Agent operations", [
-        workspace, textbox("agent", "*", "Agent (or * for all)"),
+        workspace,
+        textbox(
+            "agent", "*", "Agent (run panels only; * for all)",
+            "Filters Agent summary, Agent run latency, and Agent runs per interval and failures. "
+            "Panels marked (all agents) stay workspace-wide because child spans and custom events do not "
+            "reliably carry gen_ai.agent.name across SDKs.",
+        ),
     ], [
         panel(i, title, logs(filename, table), unit, "table" if table else "timeseries",
               "Requires the documented telemetry contract. No data is not evidence of health. Latency percentiles reflect retained spans.")
@@ -507,7 +527,7 @@ def build(config):
         )),
     ))
     agents["panels"].append(panel(
-        8, "Dependency performance",
+        8, "Dependency performance (all agents)",
         logs("agent-dependencies.kql", table=True), kind="table",
         description="Client-observed calls and latency to external dependencies. Hostnames in Target "
         "are telemetry metadata; do not emit secrets or customer data there.",
@@ -534,7 +554,13 @@ def build(config):
         "color": {"mode": "fixed", "fixedColor": "red"},
         "custom.axisPlacement": "right",
     })
-    override(agents["panels"][2], "/^P95_ms$/", {"unit": "ms"})
+    for field, props in (
+        ("Tool", {"displayName": "Tool", "custom.width": 220}),
+        ("ObservedCalls", {"displayName": "Observed calls", "custom.width": 140}),
+        ("FailedCalls", {"displayName": "Failed calls", "custom.width": 120}),
+        ("P95_ms", {"displayName": "P95 latency", "unit": "ms", "custom.width": 130}),
+    ):
+        override(agents["panels"][2], f"/^{field}$/", props)
     for field, color in (("InputTokens", "blue"), ("OutputTokens", "purple")):
         override(agents["panels"][3], f"/.*{field}.*/", {"color": {"mode": "fixed", "fixedColor": color}})
     override(agents["panels"][3], "/.*MissingUsageSpans.*/", {
@@ -555,6 +581,24 @@ def build(config):
         if field == "DurationMs":
             properties["unit"] = "ms"
         override(agents["panels"][4], f"/^{field}$/", properties)
+    for field, props in (
+        ("Evaluator", {"displayName": "Evaluator", "custom.width": 150}),
+        ("EvaluatedSamples", {"displayName": "Samples", "custom.width": 85}),
+        ("PassRatePercent", {"displayName": "Pass rate", "unit": "percent", "decimals": 1, "custom.width": 95}),
+        ("AverageScore", {"displayName": "Avg score", "decimals": 2, "custom.width": 90}),
+        ("PassedSamples", {"displayName": "Passed", "custom.width": 80}),
+        ("FailedSamples", {"displayName": "Failed", "custom.width": 75}),
+        ("InvalidSamples", {"displayName": "Invalid", "custom.width": 80}),
+    ):
+        override(agents["panels"][6], f"/^{field}$/", props)
+    for field, props in (
+        ("DependencyType", {"displayName": "Type", "custom.width": 95}),
+        ("Dependency", {"displayName": "Dependency", "custom.width": 230}),
+        ("ObservedCalls", {"displayName": "Observed calls", "custom.width": 130}),
+        ("FailedCalls", {"displayName": "Failed calls", "custom.width": 110}),
+        ("P95_ms", {"displayName": "P95 latency", "unit": "ms", "custom.width": 115}),
+    ):
+        override(agents["panels"][7], f"/^{field}$/", props)
     agents["panels"][1]["description"] = (
         "Each point is a time-bucket count, not the total for the selected range. Observed and failed runs "
         "use separate axes; counts retain ItemCount sampling weights."
@@ -594,10 +638,33 @@ def build(config):
     ))
     for item in foundry["panels"][2:]:
         item["description"] = "OpenAI-specific metric on the selected account; not a universal metric for every Foundry model."
+    foundry["panels"][0]["transformations"] = [{
+        "id": "organize",
+        "options": {
+            "indexByName": {
+                "name": 0, "kind": 1, "resourceGroup": 2, "location": 3,
+                "type": 4, "subscriptionId": 5, "id": 6,
+            },
+        },
+    }]
+    for field, label, width in (
+        ("name", "Name", 170),
+        ("kind", "Kind", 115),
+        ("resourceGroup", "Resource group", 155),
+        ("location", "Region", 110),
+        ("type", "Resource type", 220),
+        ("subscriptionId", "Subscription ID", 260),
+        ("id", "Resource ID", 320),
+    ):
+        override(foundry["panels"][0], f"/^{field}$/", {"displayName": label, "custom.width": width})
     foundry["panels"].append(token_cost_panel(5))
     business_variables = [
         textbox("workspaceResourceId", config["workspaceResourceId"], "Agent telemetry workspace ARM ID"),
-        textbox("agent", "*", "Agent (agent panels only; * for all)"),
+        textbox(
+            "agent", "*", "Agent (agent panels only; * for all)",
+            "Filters only the agent summary and agent time-series panels. PTU panels follow the configured "
+            "PTU deployment.",
+        ),
         textbox("ptuSubscription", config["subscription"]),
         textbox("ptuResourceGroup", config["ptu"]["resourceGroup"]),
         textbox("ptuAccount", config["ptu"]["account"]),
@@ -774,6 +841,10 @@ def build(config):
         "id": "partitionByValues",
         "options": {"fields": ["Currency"], "keepFields": False, "naming": {"asLabels": False}},
     }]
+    for field, width in (("Account", 220), ("Resource group", 190), ("Cost", 120), ("Currency", 90)):
+        override(infinity_panels[2], f"/^{field}$/", {"custom.width": width})
+    for field, width in (("Meter", 280), ("Quantity", 110), ("Cost", 120), ("Currency", 90)):
+        override(infinity_panels[3], f"/^{field}$/", {"custom.width": width})
     for item, position in zip(infinity_panels, (
         {"h": 6, "w": 24, "x": 0, "y": 0},
         {"h": 9, "w": 24, "x": 0, "y": 6},

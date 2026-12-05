@@ -18,6 +18,20 @@ output "workspace_resource_id" {
   value = azurerm_log_analytics_workspace.monitoring.id
 }
 
+output "agent_alerts_workspace_resource_id" {
+  description = "Log Analytics workspace ARM ID targeted by agent log alerts (the configured existing telemetry workspace, or the new monitoring workspace)."
+  value       = local.agent_alerts_workspace_id
+}
+
+output "alert_thresholds" {
+  description = "Alert thresholds to pass to the Grafana stage's alert_thresholds variable so dashboard colours follow the alert rules."
+  value = {
+    ptu_utilization_threshold            = var.ptu_utilization_threshold
+    agent_failure_rate_threshold_percent = var.agent_failure_rate_threshold_percent
+    agent_p95_latency_threshold_ms       = var.agent_p95_latency_threshold_ms
+  }
+}
+
 output "application_insights_resource_id" {
   value = azurerm_application_insights.monitoring.id
 }
