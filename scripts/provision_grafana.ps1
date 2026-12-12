@@ -98,6 +98,143 @@ if ($DashboardConfiguration.enableCostInfinityDashboard) {
 }
 $infinityAlertEnabled = $infinityAlertEnabled -and $infinityEnabled
 
+function Parse-ThresholdValue {
+    param($RawValue, [string] $Name, [double] $Min, [bool] $MinInclusive, [double] $Max = [double]::PositiveInfinity)
+    $number = 0.0
+    $styles = [System.Globalization.NumberStyles]::Float
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
+    $text = if ($RawValue -is [bool]) { '' } else { [System.Convert]::ToString($RawValue, $culture) }
+    if ([string]::IsNullOrWhiteSpace($text) -or
+        -not [double]::TryParse($text, $styles, $culture, [ref] $number) -or
+        [double]::IsNaN($number) -or [double]::IsInfinity($number)) {
+        throw "alertThresholds.$Name must be a valid number."
+    }
+    $belowMin = if ($MinInclusive) { $number -lt $Min } else { $number -le $Min }
+    if ($belowMin -or $number -gt $Max) {
+        if ([double]::IsInfinity($Max)) {
+            $comparator = if ($MinInclusive) { "at least $Min" } else { "greater than $Min" }
+            throw "alertThresholds.$Name must be $comparator."
+        }
+        $comparator = if ($MinInclusive) { "between $Min and $Max" } else { "greater than $Min and no more than $Max" }
+        throw "alertThresholds.$Name must be $comparator."
+    }
+    return $number
+}
+
+$ptuUtilizationThreshold = 85.0
+$agentFailureRateThresholdPercent = 10.0
+$agentP95LatencyThresholdMs = 5000.0
+if ($DashboardConfiguration.Contains('alertThresholds') -and $null -ne $DashboardConfiguration['alertThresholds']) {
+    $configuredThresholds = $DashboardConfiguration['alertThresholds']
+    if (-not ($configuredThresholds -is [System.Collections.IDictionary])) {
+        throw 'alertThresholds must be an object when supplied.'
+    }
+    if ($configuredThresholds.Contains('ptuUtilizationThreshold') -and $null -ne $configuredThresholds['ptuUtilizationThreshold']) {
+        $ptuUtilizationThreshold = Parse-ThresholdValue $configuredThresholds['ptuUtilizationThreshold'] 'ptuUtilizationThreshold' 1.0 $true 100.0
+    }
+    if ($configuredThresholds.Contains('agentFailureRateThresholdPercent') -and $null -ne $configuredThresholds['agentFailureRateThresholdPercent']) {
+        $agentFailureRateThresholdPercent = Parse-ThresholdValue $configuredThresholds['agentFailureRateThresholdPercent'] 'agentFailureRateThresholdPercent' 0.0 $false 100.0
+    }
+    if ($configuredThresholds.Contains('agentP95LatencyThresholdMs') -and $null -ne $configuredThresholds['agentP95LatencyThresholdMs']) {
+        $agentP95LatencyThresholdMs = Parse-ThresholdValue $configuredThresholds['agentP95LatencyThresholdMs'] 'agentP95LatencyThresholdMs' 0.0 $false
+    }
+}
+
+function ConvertTo-ThresholdNumber {
+    param([double] $Value)
+    if ($Value -eq [math]::Truncate($Value)) {
+        return [long]$Value
+    }
+    return $Value
+}
+
+function Get-PtuThresholdSteps {
+    param([double] $Threshold)
+    if ($Threshold -eq 100.0) {
+        return @(
+            [ordered]@{ color = 'green'; value = $null },
+            [ordered]@{ color = 'red'; value = 100L }
+        )
+    }
+    return @(
+        [ordered]@{ color = 'green'; value = $null },
+        [ordered]@{ color = 'orange'; value = (ConvertTo-ThresholdNumber $Threshold) },
+        [ordered]@{ color = 'red'; value = 100L }
+    )
+}
+
+function Get-HalfStepThresholds {
+    param([double] $Threshold)
+    return @(
+        [ordered]@{ color = 'green'; value = $null },
+        [ordered]@{ color = 'orange'; value = (ConvertTo-ThresholdNumber ($Threshold / 2.0)) },
+        [ordered]@{ color = 'red'; value = (ConvertTo-ThresholdNumber $Threshold) }
+    )
+}
+
+function Set-DashboardThresholds {
+    param(
+        [System.Collections.IDictionary] $Dashboard,
+        [double] $PtuThreshold,
+        [double] $FailureRateThreshold,
+        [double] $P95LatencyThreshold
+    )
+    $expectedCounts = @{
+        'azure-openai-ptu' = 3
+        'foundry-agent-operations' = 3
+        'azure-ai-business-overview' = 6
+    }
+    $uid = [string]$Dashboard['uid']
+    if (-not $expectedCounts.ContainsKey($uid)) {
+        return
+    }
+    $ptuSteps = @(Get-PtuThresholdSteps $PtuThreshold)
+    $failureRateSteps = @(Get-HalfStepThresholds $FailureRateThreshold)
+    $p95LatencySteps = @(Get-HalfStepThresholds $P95LatencyThreshold)
+    $panelDefaults = @{
+        'PTU utilization - average' = $ptuSteps
+        'PTU utilization - maximum' = $ptuSteps
+        'Peak PTU utilization' = $ptuSteps
+        'Agent run latency' = $p95LatencySteps
+        'Agent run failure rate' = $failureRateSteps
+    }
+    $overrideTargets = @{
+        '/^FailureRatePercent$/' = $failureRateSteps
+        '/^P95_ms$/' = $p95LatencySteps
+    }
+    $updated = 0
+    foreach ($panel in @($Dashboard['panels'])) {
+        if (-not ($panel -is [System.Collections.IDictionary]) -or -not $panel.Contains('title')) {
+            continue
+        }
+        $title = [string]$panel['title']
+        if ($panelDefaults.ContainsKey($title)) {
+            $panel['fieldConfig']['defaults']['thresholds']['steps'] = @($panelDefaults[$title])
+            $updated++
+        }
+        elseif ($title -eq 'Agent summary - selected period') {
+            foreach ($override in @($panel['fieldConfig']['overrides'])) {
+                if ($override['matcher']['id'] -ne 'byRegexp') {
+                    continue
+                }
+                $matcherOption = [string]$override['matcher']['options']
+                if (-not $overrideTargets.ContainsKey($matcherOption)) {
+                    continue
+                }
+                foreach ($property in @($override['properties'])) {
+                    if ($property['id'] -eq 'thresholds') {
+                        $property['value']['steps'] = @($overrideTargets[$matcherOption])
+                        $updated++
+                    }
+                }
+            }
+        }
+    }
+    if ($updated -ne $expectedCounts[$uid]) {
+        throw "Dashboard '$uid' updated $updated threshold targets instead of $($expectedCounts[$uid])."
+    }
+}
+
 function Get-AccountDefaults {
     param($Account)
     if ($null -eq $Account) {
@@ -175,6 +312,8 @@ foreach ($entry in $files.GetEnumerator()) {
         }
     }
     Set-DashboardDefaults -Dashboard $dashboard -Defaults $defaults
+    Set-DashboardThresholds -Dashboard $dashboard -PtuThreshold $ptuUtilizationThreshold `
+        -FailureRateThreshold $agentFailureRateThresholdPercent -P95LatencyThreshold $agentP95LatencyThresholdMs
     $dashboard['tags'] = @($dashboard.tags | Where-Object { $_ -ne $ownerTag }) + @($ownerTag)
     $prepared.Add(@{ dashboard = $dashboard; existing = $null })
 }

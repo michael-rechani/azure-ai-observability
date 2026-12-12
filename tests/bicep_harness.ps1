@@ -35,6 +35,9 @@ if ($env:TEST_ALERT_INTERVAL) {
 if ($env:TEST_ALERT_PENDING) {
     $configuration['costInfinityAlertPendingMinutes'] = $env:TEST_ALERT_PENDING
 }
+if ($env:TEST_ALERT_THRESHOLDS) {
+    $configuration['alertThresholds'] = $env:TEST_ALERT_THRESHOLDS | ConvertFrom-Json -AsHashtable -Depth 10
+}
 
 function global:az {
     $arguments = @($args)

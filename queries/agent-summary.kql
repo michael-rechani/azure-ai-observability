@@ -7,11 +7,13 @@ union AppRequests, AppDependencies
 | summarize Runs = sum(ItemCount),
     KnownOutcomeRuns = sumif(ItemCount, isnotnull(Success)),
     FailedRuns = sumif(ItemCount, Success == false),
-    P95_ms = percentile(DurationMs, 95)
+    P95_ms = percentile(DurationMs, 95),
+    LatestRunTime = max(TimeGenerated)
 | project ObservedRuns = iff(Runs > 0, Runs, long(null)),
     FailureRatePercent = iff(
         KnownOutcomeRuns > 0,
         100.0 * todouble(FailedRuns) / todouble(KnownOutcomeRuns),
         real(null)
     ),
-    P95_ms
+    P95_ms,
+    LastObserved = iff(Runs > 0, LatestRunTime, datetime(null))

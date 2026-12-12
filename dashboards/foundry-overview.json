@@ -53,11 +53,140 @@
           "unit": "short",
           "noValue": "No data"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^name$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Name"
+              },
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^kind$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Kind"
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^resourceGroup$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Resource group"
+              },
+              {
+                "id": "custom.width",
+                "value": 155
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^location$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Region"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^type$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Resource type"
+              },
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^subscriptionId$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Subscription ID"
+              },
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^id$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Resource ID"
+              },
+              {
+                "id": "custom.width",
+                "value": 320
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "showHeader": true
-      }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "name": 0,
+              "kind": 1,
+              "resourceGroup": 2,
+              "location": 3,
+              "type": 4,
+              "subscriptionId": 5,
+              "id": 6
+            }
+          }
+        }
+      ]
     },
     {
       "id": 2,

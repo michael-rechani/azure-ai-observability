@@ -27,6 +27,11 @@ mock_provider "azurerm" {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Insights/components/insights"
     }
   }
+  mock_resource "azurerm_monitor_action_group" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Insights/actionGroups/alerts"
+    }
+  }
   mock_resource "azurerm_dashboard_grafana" {
     defaults = {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Dashboard/grafana/grafana"
@@ -49,11 +54,6 @@ mock_provider "azurerm" {
   mock_resource "azurerm_dashboard_grafana_managed_private_endpoint" {
     defaults = {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Dashboard/grafana/grafana/managedPrivateEndpoints/ampls-mpe"
-    }
-  }
-  mock_resource "azurerm_monitor_action_group" {
-    defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Insights/actionGroups/notifications"
     }
   }
 }
@@ -127,7 +127,7 @@ run "agent_alerts_are_opt_in" {
 }
 
 run "agent_alerts_use_explicit_windows_and_action_group" {
-  command = plan
+  command = apply
   variables {
     enable_agent_alerts = true
   }
@@ -146,6 +146,69 @@ run "agent_alerts_use_explicit_windows_and_action_group" {
     )
     error_message = "Agent alerts must use bounded windows matching their KQL query periods."
   }
+  assert {
+    condition = (
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_failure_rate).scopes) == azurerm_log_analytics_workspace.monitoring[0].id &&
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_p95_latency).scopes) == azurerm_log_analytics_workspace.monitoring[0].id &&
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_heartbeat).scopes) == azurerm_log_analytics_workspace.monitoring[0].id &&
+      output.agent_alerts_workspace_resource_id == azurerm_log_analytics_workspace.monitoring[0].id
+    )
+    error_message = "Without an override, agent alerts must target the monitoring workspace created by this stack."
+  }
+  assert {
+    condition = output.alert_thresholds == {
+      ptu_utilization_threshold            = 85
+      agent_failure_rate_threshold_percent = 10
+      agent_p95_latency_threshold_ms       = 5000
+    }
+    error_message = "alert_thresholds output must expose the configured alert thresholds."
+  }
+}
+
+run "agent_alerts_can_target_an_existing_telemetry_workspace" {
+  command = plan
+  variables {
+    enable_agent_alerts                  = true
+    existing_telemetry_workspace_ids     = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/apps/providers/Microsoft.OperationalInsights/workspaces/agents"]
+    agent_alerts_workspace_resource_id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/apps/providers/Microsoft.OperationalInsights/workspaces/agents"
+    ptu_utilization_threshold            = 90
+    agent_failure_rate_threshold_percent = 15
+    agent_p95_latency_threshold_ms       = 3000
+  }
+  assert {
+    condition = (
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_failure_rate).scopes) == var.agent_alerts_workspace_resource_id &&
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_p95_latency).scopes) == var.agent_alerts_workspace_resource_id &&
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_heartbeat).scopes) == var.agent_alerts_workspace_resource_id &&
+      output.agent_alerts_workspace_resource_id == var.agent_alerts_workspace_resource_id
+    )
+    error_message = "Agent alerts must target the configured existing telemetry workspace when agent_alerts_workspace_resource_id is set."
+  }
+  assert {
+    condition = output.alert_thresholds == {
+      ptu_utilization_threshold            = 90
+      agent_failure_rate_threshold_percent = 15
+      agent_p95_latency_threshold_ms       = 3000
+    }
+    error_message = "alert_thresholds output must reflect overridden alert threshold variables."
+  }
+}
+
+run "reject_invalid_agent_alerts_workspace_id" {
+  command = plan
+  variables {
+    agent_alerts_workspace_resource_id = "not-a-workspace-arm-id"
+  }
+  expect_failures = [var.agent_alerts_workspace_resource_id]
+}
+
+run "reject_unlisted_agent_alerts_workspace" {
+  command = plan
+  variables {
+    enable_agent_alerts                = true
+    agent_alerts_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/apps/providers/Microsoft.OperationalInsights/workspaces/agents"
+  }
+  expect_failures = [var.agent_alerts_workspace_resource_id]
 }
 
 run "ai_cost_budget_is_opt_in_and_scoped_to_accounts" {
@@ -653,12 +716,30 @@ run "reuse_existing_monitoring_workspace_and_scope_agent_alerts" {
   assert {
     condition = (
       output.workspace_resource_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs" &&
+      output.agent_alerts_workspace_resource_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs" &&
       output.application_insights_resource_id == null &&
       one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_failure_rate).scopes) == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs" &&
       one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_p95_latency).scopes) == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs" &&
       one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_heartbeat).scopes) == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
     )
     error_message = "Outputs and agent alert rules must target the reused workspace when create_monitoring_workspace is false."
+  }
+}
+
+run "reuse_existing_monitoring_workspace_accepts_matching_agent_alerts_override" {
+  command = plan
+  variables {
+    create_monitoring_workspace        = false
+    existing_monitoring_workspace_id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+    agent_alerts_workspace_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Platform-RG/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+    enable_agent_alerts                = true
+  }
+  assert {
+    condition = (
+      output.agent_alerts_workspace_resource_id == var.agent_alerts_workspace_resource_id &&
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_failure_rate).scopes) == var.agent_alerts_workspace_resource_id
+    )
+    error_message = "agent_alerts_workspace_resource_id matching existing_monitoring_workspace_id must be accepted without duplicating it in existing_telemetry_workspace_ids."
   }
 }
 

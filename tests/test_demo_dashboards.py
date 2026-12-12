@@ -118,6 +118,7 @@ class DemoDashboardTests(unittest.TestCase):
         self.assertAlmostEqual(
             float(summary["FailureRatePercent"]), 100 * sum(failed[1]) / sum(observed[1]), places=2)
         self.assertTrue(min(latency[1][1]) <= float(summary["P95_ms"]) <= max(latency[1][1]))
+        self.assertRegex(summary["LastObserved"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
         self.assertEqual(demo_builder.BUSINESS_DATA[8], demo_builder.AGENT_DATA[9])
 
     def test_dedicated_axes_distinguish_small_counts(self):

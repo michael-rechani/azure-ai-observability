@@ -134,7 +134,7 @@ param foundryDashboardAccount DashboardAccount?
 @description('Initial account and deployment controls for the OpenAI PTU dashboard.')
 param ptuDashboardAccount DashboardAccount?
 
-@description('Existing telemetry workspace ARM ID, or empty to use the new monitoring workspace. Required when createMonitoringWorkspace is false.')
+@description('Existing telemetry workspace ARM ID for dashboards and agent alerts, or empty to use the new monitoring workspace. Required when createMonitoringWorkspace is false.')
 param dashboardTelemetryWorkspaceResourceId string = ''
 
 @description('Create a new Log Analytics workspace and Application Insights resource. Set to false to reuse an existing Log Analytics workspace listed in existingTelemetryWorkspaces and dashboardTelemetryWorkspaceResourceId.')
@@ -177,6 +177,7 @@ var grafanaAdminRole = subscriptionResourceId('Microsoft.Authorization/roleDefin
 var grafanaViewerRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '60921a7e-fef1-4a43-9b16-a26c52ad4769')
 var metricsPublisherRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '3913510d-42f4-4e42-8a64-420c390055eb')
 var effectiveWorkspaceResourceId = createMonitoringWorkspace ? workspace.id : dashboardTelemetryWorkspaceResourceId
+var telemetryWorkspaceResourceId = empty(dashboardTelemetryWorkspaceResourceId) ? effectiveWorkspaceResourceId : dashboardTelemetryWorkspaceResourceId
 var grafanaPrivateEndpointEnabled = !empty(grafanaPrivateEndpointSubnetId)
 var effectiveGrafanaPrivateEndpointLocation = empty(grafanaPrivateEndpointLocation) ? location : grafanaPrivateEndpointLocation
 var grafanaPeSubnetSegments = split(grafanaPrivateEndpointSubnetId, '/')
@@ -447,7 +448,7 @@ resource agentAlerts 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for 
     enabled: true
     evaluationFrequency: 'PT5M'
     windowSize: rule.window
-    scopes: [effectiveWorkspaceResourceId]
+    scopes: [telemetryWorkspaceResourceId]
     severity: 2
     autoMitigate: true
     skipQueryValidation: false
@@ -525,9 +526,14 @@ output grafanaPrivateDnsZoneId string = effectiveGrafanaPrivateDnsZoneId
 output grafanaAmplsManagedPrivateEndpointId string = !empty(monitorPrivateLinkScopeId) ? grafanaAmplsManagedPrivateEndpoint.id : ''
 output dashboardConfiguration object = {
   monitoringWorkspaceResourceId: effectiveWorkspaceResourceId
-  telemetryWorkspaceResourceId: empty(dashboardTelemetryWorkspaceResourceId) ? effectiveWorkspaceResourceId : dashboardTelemetryWorkspaceResourceId
+  telemetryWorkspaceResourceId: telemetryWorkspaceResourceId
   foundryAccount: foundryDashboardAccount
   ptuAccount: ptuDashboardAccount
+  alertThresholds: {
+    ptuUtilizationThreshold: ptuUtilizationThreshold
+    agentFailureRateThresholdPercent: agentFailureRateThresholdPercent
+    agentP95LatencyThresholdMs: agentP95LatencyThresholdMs
+  }
   enableBusinessOverview: enableBusinessOverview
   enableCostInfinityDashboard: enableCostInfinity
   enableCostInfinityAlert: enableCostInfinity && enableCostInfinityAlert

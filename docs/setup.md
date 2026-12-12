@@ -29,18 +29,18 @@ Managed Grafana APIs require their own Entra authentication and appropriate role
 
 ## Reading the dashboards
 
-**Summary tiles.** The Foundry agents, PTU and Business overview dashboards open with stat tiles that cover the whole selected time range: agent runs, failure rate and p95 latency; peak PTU utilization; and the 429 total. A tile with nothing to show reads **No data** in a neutral colour. That is not evidence of health: the agent may be idle, sampled out or uninstrumented, or the metric may be unavailable for that deployment.
+**Summary tiles.** The Foundry agents, PTU and Business overview dashboards open with stat tiles that cover the whole selected time range: agent runs, failure rate, p95 latency, and **Last observed** (the timestamp of the latest matching agent run in the selected period, styled in neutral text); peak PTU utilization; and the 429 total. A tile with nothing to show reads **No data** in a neutral colour. That is not evidence of health: the agent may be idle, sampled out or uninstrumented, or the metric may be unavailable for that deployment.
 
-**Threshold colours.** The tiles and the dashed lines on the charts use fixed defaults that mirror the default alert thresholds. They do **not** follow `ptu_utilization_threshold`, `agent_failure_rate_threshold_percent` or `agent_p95_latency_threshold_ms` (`ptuUtilizationThreshold`, `agentFailureRateThresholdPercent` and `agentP95LatencyThresholdMs` in Bicep), so change the generator or dashboard JSON if you tune the alerts. See [alerting](alerts.md).
+**Threshold colours.** The committed dashboard JSON files use defaults that mirror the default alert thresholds. When deployed through Bicep (`scripts/provision_grafana.ps1` reading `dashboardConfiguration.alertThresholds`) or Terraform (`terraform/grafana`'s `alert_thresholds`, wired from `terraform/azure`'s `alert_thresholds` output), the summary tiles and dashed chart lines automatically follow your configured `ptu_utilization_threshold` / `ptuUtilizationThreshold`, `agent_failure_rate_threshold_percent` / `agentFailureRateThresholdPercent`, and `agent_p95_latency_threshold_ms` / `agentP95LatencyThresholdMs` values while keeping neutral **No data** mappings intact. With default thresholds, provisioned dashboards match the committed JSON files identically. If you import the JSON files manually without running Bicep or Terraform provisioning, the checked-in defaults apply unless you edit them yourself. See [alerting](alerts.md).
 
-| Signal | Orange | Red | Basis |
+| Signal | Default orange | Default red | Derivation rule |
 | --- | --- | --- | --- |
-| PTU utilization | 85% | 100% | 85% is the default alert threshold; 100% is full capacity |
-| Agent failure rate | 5% | 10% | 10% is the default alert threshold; orange is half of it |
-| Agent p95 latency | 2500 ms | 5000 ms | 5000 ms is the default alert threshold; orange is half of it |
-| Throttled requests (429) | 1 | none | The default alert fires on any 429 |
+| PTU utilization | 85% | 100% | Orange at `ptu_utilization_threshold` / `ptuUtilizationThreshold`, red at 100% (collapses to a single red step at 100% if threshold is 100) |
+| Agent failure rate | 5% | 10% | Red at `agent_failure_rate_threshold_percent` / `agentFailureRateThresholdPercent`, orange at exact half |
+| Agent p95 latency | 2500 ms | 5000 ms | Red at `agent_p95_latency_threshold_ms` / `agentP95LatencyThresholdMs`, orange at exact half |
+| Throttled requests (429) | 1 | none | Fixed; the default alert fires on any 429 |
 
-**Agent filter.** Empty or `*` shows every agent; any other value is a case-insensitive exact match on `gen_ai.agent.name`. It narrows the agent summary, run-volume, latency and failure-rate panels. On the Foundry agents dashboard the tool, model-token, failed-operation, instrumentation, evaluation and dependency panels are **not** filtered by it, and their descriptions say so. It is defence in depth, not a privilege boundary: anyone who can view a dashboard can already run their own queries through the data source.
+**Agent filter.** Empty or `*` shows every agent; any other value is a case-insensitive exact match on `gen_ai.agent.name`. On the Foundry agents dashboard the control is labelled **Agent (run panels only; \* for all)** and narrows only the agent summary, run-volume, latency and failure-rate panels. The six workspace-wide panels — tool performance, model token usage, failed operations, observed instrumentation, evaluation results, and dependency performance — are labelled **`(all agents)`** in their titles (and state this in their descriptions) because child spans and custom events do not reliably carry `gen_ai.agent.name` across SDKs (see [agent telemetry](telemetry.md)). The filter is defence in depth, not a privilege boundary: anyone who can view a dashboard can already run their own queries through the data source.
 
 The filtered queries read the value as `url_decode("${agent:percentencode}")` instead of putting it inside a string literal. Grafana's macro engine runs over the whole interpolated query text, even inside quotes, so a value such as `$__timeFilter(` would otherwise rewrite the query. Keep that form if you edit these queries or fill the control from a query variable.
 

@@ -19,6 +19,7 @@ locals {
   grant_existing_monitoring_workspace_reader = !var.create_monitoring_workspace ? !contains(local.existing_workspace_ids_lower, lower(var.existing_monitoring_workspace_id)) : false
   alert_accounts                             = { for key, account in var.monitored_accounts : key => account if var.enable_ptu_alerts && length(account.ptu_deployments) > 0 }
   agent_alert_suffix                         = "${var.name_prefix}-${local.suffix}-agent"
+  agent_alerts_workspace_id                  = var.agent_alerts_workspace_resource_id != null ? var.agent_alerts_workspace_resource_id : local.monitoring_workspace_id
 
   # Suffix for the Infinity cost resource names; changing it renames those resources.
   cost_suffix = substr(sha256(lower("${var.subscription_id}/${var.resource_group_name}/${var.name_prefix}")), 0, 12)
@@ -238,7 +239,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "agent_failure_rate" {
   enabled                 = true
   evaluation_frequency    = "PT5M"
   window_duration         = "PT10M"
-  scopes                  = [local.monitoring_workspace_id]
+  scopes                  = [local.agent_alerts_workspace_id]
   severity                = 2
   auto_mitigation_enabled = true
   criteria {
@@ -269,7 +270,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "agent_p95_latency" {
   enabled                 = true
   evaluation_frequency    = "PT5M"
   window_duration         = "PT10M"
-  scopes                  = [local.monitoring_workspace_id]
+  scopes                  = [local.agent_alerts_workspace_id]
   severity                = 2
   auto_mitigation_enabled = true
   criteria {
@@ -298,7 +299,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "agent_heartbeat" {
   enabled                 = true
   evaluation_frequency    = "PT5M"
   window_duration         = "PT15M"
-  scopes                  = [local.monitoring_workspace_id]
+  scopes                  = [local.agent_alerts_workspace_id]
   severity                = 2
   auto_mitigation_enabled = true
   criteria {
