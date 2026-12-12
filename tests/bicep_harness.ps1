@@ -67,10 +67,16 @@ function global:az {
             throw 'Compiled parameters were not passed to the deployment.'
         }
         if ($arguments[2] -eq 'create') {
-            return @{
+            $outputs = @{
                 grafanaEndpoint = @{ value = 'https://test.eastus.grafana.azure.com' }
                 dashboardConfiguration = @{ value = $configuration }
-            } | ConvertTo-Json -Depth 30 -Compress
+            }
+            if ($env:TEST_AMPLS_MPE -eq 'true') {
+                $outputs['grafanaAmplsManagedPrivateEndpointId'] = @{
+                    value = "/subscriptions/$subscription/resourceGroups/monitoring/providers/Microsoft.Dashboard/grafana/ai-observe-12345678/managedPrivateEndpoints/ampls-mpe"
+                }
+            }
+            return $outputs | ConvertTo-Json -Depth 30 -Compress
         }
         return
     }
@@ -212,6 +218,9 @@ try {
             }
             if ($env:TEST_WHAT_IF -eq 'true') {
                 $arguments['WhatIf'] = $true
+            }
+            if ($env:TEST_SKIP_GRAFANA -eq 'true') {
+                $arguments['SkipGrafanaProvisioning'] = $true
             }
             if ($env:TEST_INFINITY_SECRET_PARAMETER -eq 'true') {
                 $arguments['CostInfinityClientSecret'] = ConvertTo-SecureString -String 'test-secret-value' -AsPlainText -Force

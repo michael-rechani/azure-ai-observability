@@ -134,16 +134,58 @@ param foundryDashboardAccount DashboardAccount?
 @description('Initial account and deployment controls for the OpenAI PTU dashboard.')
 param ptuDashboardAccount DashboardAccount?
 
-@description('Existing telemetry workspace ARM ID for dashboards and agent alerts, or empty to use the new monitoring workspace.')
+@description('Existing telemetry workspace ARM ID for dashboards and agent alerts, or empty to use the new monitoring workspace. Required when createMonitoringWorkspace is false.')
 param dashboardTelemetryWorkspaceResourceId string = ''
 
+@description('Create a new Log Analytics workspace and Application Insights resource. Set to false to reuse an existing Log Analytics workspace listed in existingTelemetryWorkspaces and dashboardTelemetryWorkspaceResourceId.')
+param createMonitoringWorkspace bool = true
+
+@description('Reject incomplete workspace reuse settings before resources are deployed.')
+@allowed([true])
+param monitoringWorkspaceConfigured bool = any(createMonitoringWorkspace || (!empty(dashboardTelemetryWorkspaceResourceId) && empty(telemetryPublisherPrincipals)))
+
+@description('Control public network access to Azure Managed Grafana. Disabled requires grafanaPrivateEndpointSubnetId.')
+@allowed(['Enabled', 'Disabled'])
+param grafanaPublicNetworkAccess string = 'Enabled'
+
+@description('Optional subnet ARM resource ID in the monitoring subscription for an inbound Azure Managed Grafana Private Endpoint.')
+param grafanaPrivateEndpointSubnetId string = ''
+
+@description('Optional Azure region for the Grafana Private Endpoint when the target VNet is in another region. Defaults to location.')
+param grafanaPrivateEndpointLocation string = ''
+
+@description('Optional existing privatelink.grafana.azure.com Private DNS zone ARM resource ID to attach to the Grafana Private Endpoint. Mutually exclusive with createGrafanaPrivateDnsZone.')
+param grafanaPrivateDnsZoneId string = ''
+
+@description('Create a privatelink.grafana.azure.com Private DNS zone in the monitoring resource group and link it to the Private Endpoint VNet plus grafanaPrivateDnsZoneVnetIds. Mutually exclusive with grafanaPrivateDnsZoneId.')
+param createGrafanaPrivateDnsZone bool = false
+
+@description('Additional virtual network ARM resource IDs to link when createGrafanaPrivateDnsZone is true. The Private Endpoint VNet is linked automatically.')
+param grafanaPrivateDnsZoneVnetIds string[] = []
+
+@description('Optional Azure Monitor Private Link Scope (AMPLS) ARM resource ID for an outbound Managed Private Endpoint from Azure Managed Grafana. Approve the pending connection on the AMPLS and refresh Grafana Managed Private Endpoints after deployment.')
+param monitorPrivateLinkScopeId string = ''
+
+@description('Reject incomplete or conflicting private networking settings before resources are deployed.')
+@allowed([true])
+param privateNetworkingConfigured bool = any((grafanaPublicNetworkAccess == 'Enabled' || !empty(grafanaPrivateEndpointSubnetId)) && (empty(grafanaPrivateEndpointLocation) || !empty(grafanaPrivateEndpointSubnetId)) && (!createGrafanaPrivateDnsZone || !empty(grafanaPrivateEndpointSubnetId)) && (empty(grafanaPrivateDnsZoneId) || !empty(grafanaPrivateEndpointSubnetId)) && !(createGrafanaPrivateDnsZone && !empty(grafanaPrivateDnsZoneId)) && (empty(grafanaPrivateDnsZoneVnetIds) || createGrafanaPrivateDnsZone))
+
 var suffix = uniqueString(resourceGroup().id)
-var telemetryWorkspaceResourceId = empty(dashboardTelemetryWorkspaceResourceId) ? workspace.id : dashboardTelemetryWorkspaceResourceId
 var monitoringReaderRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '43d0d8ad-25c7-4714-9337-8ba259a9fe05')
 var logAnalyticsReaderRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '73c42c96-874c-492b-b04d-ab87d138a893')
 var grafanaAdminRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '22926164-76b3-42b3-bc55-97df8dab3e41')
 var grafanaViewerRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '60921a7e-fef1-4a43-9b16-a26c52ad4769')
 var metricsPublisherRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '3913510d-42f4-4e42-8a64-420c390055eb')
+var effectiveWorkspaceResourceId = createMonitoringWorkspace ? workspace.id : dashboardTelemetryWorkspaceResourceId
+var telemetryWorkspaceResourceId = empty(dashboardTelemetryWorkspaceResourceId) ? effectiveWorkspaceResourceId : dashboardTelemetryWorkspaceResourceId
+var grafanaPrivateEndpointEnabled = !empty(grafanaPrivateEndpointSubnetId)
+var effectiveGrafanaPrivateEndpointLocation = empty(grafanaPrivateEndpointLocation) ? location : grafanaPrivateEndpointLocation
+var grafanaPeSubnetSegments = split(grafanaPrivateEndpointSubnetId, '/')
+var grafanaPeVnetId = grafanaPrivateEndpointEnabled && length(grafanaPeSubnetSegments) >= 9 ? join(take(grafanaPeSubnetSegments, 9), '/') : ''
+var grafanaDnsExtraVnetIds = [for id in grafanaPrivateDnsZoneVnetIds: toLower(id)]
+var grafanaDnsVnetCandidates = createGrafanaPrivateDnsZone ? concat(!empty(grafanaPeVnetId) ? [toLower(grafanaPeVnetId)] : [], grafanaDnsExtraVnetIds) : []
+var grafanaDnsVnetLinks = union(grafanaDnsVnetCandidates, [])
+var effectiveGrafanaPrivateDnsZoneId = createGrafanaPrivateDnsZone ? grafanaPrivateDnsZone.id : grafanaPrivateDnsZoneId
 var monitoredAccountIds = [for account in monitoredAccounts: resourceId(account.subscriptionId, account.resourceGroup, 'Microsoft.CognitiveServices/accounts', account.name)]
 var costAccountGroupTargets = [for account in monitoredAccounts: {
   subscriptionId: toLower(account.subscriptionId)
@@ -183,7 +225,7 @@ var agentAlertRules = [
   }
 ]
 
-resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (createMonitoringWorkspace && monitoringWorkspaceConfigured) {
   name: '${namePrefix}-logs-${suffix}'
   location: location
   properties: {
@@ -199,7 +241,7 @@ resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   }
 }
 
-resource insights 'Microsoft.Insights/components@2020-02-02' = {
+resource insights 'Microsoft.Insights/components@2020-02-02' = if (createMonitoringWorkspace && monitoringWorkspaceConfigured) {
   name: '${namePrefix}-appinsights'
   location: location
   kind: 'web'
@@ -225,7 +267,7 @@ resource grafana 'Microsoft.Dashboard/grafana@2025-08-01' = {
     grafanaMajorVersion: grafanaMajorVersion
     apiKey: 'Disabled'
     creatorCanAdmin: 'Disabled'
-    publicNetworkAccess: 'Enabled'
+    publicNetworkAccess: grafanaPublicNetworkAccess
     deterministicOutboundIP: 'Disabled'
     zoneRedundancy: 'Disabled'
     grafanaPlugins: enableCostInfinity ? {
@@ -240,6 +282,72 @@ resource grafana 'Microsoft.Dashboard/grafana@2025-08-01' = {
         editorsCanAdmin: false
       }
     }
+  }
+}
+
+resource grafanaPrivateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = if (createGrafanaPrivateDnsZone && privateNetworkingConfigured) {
+  name: 'privatelink.grafana.azure.com'
+  location: 'global'
+}
+
+resource grafanaPrivateDnsZoneVnetLinks 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = [for vnetId in grafanaDnsVnetLinks: if (createGrafanaPrivateDnsZone && privateNetworkingConfigured) {
+  parent: grafanaPrivateDnsZone
+  name: 'vnet-${uniqueString(vnetId)}'
+  location: 'global'
+  properties: {
+    registrationEnabled: false
+    virtualNetwork: {
+      id: vnetId
+    }
+  }
+}]
+
+resource grafanaPrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = if (grafanaPrivateEndpointEnabled && privateNetworkingConfigured) {
+  name: '${grafana.name}-pe'
+  location: effectiveGrafanaPrivateEndpointLocation
+  properties: {
+    subnet: {
+      id: grafanaPrivateEndpointSubnetId
+    }
+    privateLinkServiceConnections: [
+      {
+        name: '${grafana.name}-psc'
+        properties: {
+          privateLinkServiceId: grafana.id
+          groupIds: [
+            'grafana'
+          ]
+        }
+      }
+    ]
+  }
+}
+
+resource grafanaPrivateDnsZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = if (grafanaPrivateEndpointEnabled && privateNetworkingConfigured && (createGrafanaPrivateDnsZone || !empty(grafanaPrivateDnsZoneId))) {
+  parent: grafanaPrivateEndpoint
+  name: 'default'
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: 'privatelink-grafana-azure-com'
+        properties: {
+          privateDnsZoneId: effectiveGrafanaPrivateDnsZoneId
+        }
+      }
+    ]
+  }
+}
+
+resource grafanaAmplsManagedPrivateEndpoint 'Microsoft.Dashboard/grafana/managedPrivateEndpoints@2025-08-01' = if (!empty(monitorPrivateLinkScopeId)) {
+  parent: grafana
+  name: 'ampls-mpe'
+  location: location
+  properties: {
+    groupIds: [
+      'azuremonitor'
+    ]
+    privateLinkResourceId: monitorPrivateLinkScopeId
+    requestMessage: 'Azure Managed Grafana private query access for Azure AI observability'
   }
 }
 
@@ -263,7 +371,7 @@ resource grafanaViewers 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
   }
 }]
 
-resource telemetryPublishers 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for principal in telemetryPublisherPrincipals: {
+resource telemetryPublishers 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for principal in telemetryPublisherPrincipals: if (createMonitoringWorkspace && monitoringWorkspaceConfigured) {
   name: guid(insights.id, principal.principalId, metricsPublisherRole)
   scope: insights
   properties: {
@@ -273,7 +381,7 @@ resource telemetryPublishers 'Microsoft.Authorization/roleAssignments@2022-04-01
   }
 }]
 
-resource workspaceReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource workspaceReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (createMonitoringWorkspace && monitoringWorkspaceConfigured) {
   name: guid(workspace.id, grafana.id, logAnalyticsReaderRole)
   scope: workspace
   properties: {
@@ -283,7 +391,7 @@ resource workspaceReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
   }
 }
 
-resource insightsReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource insightsReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (createMonitoringWorkspace && monitoringWorkspaceConfigured) {
   name: guid(insights.id, grafana.id, monitoringReaderRole)
   scope: insights
   properties: {
@@ -410,11 +518,14 @@ module budget 'modules/budget.bicep' = if (monthlyAiCostBudgetAmount > 0) {
 output grafanaEndpoint string = grafana.properties.endpoint
 output grafanaName string = grafana.name
 output grafanaPrincipalId string = grafana.identity.principalId
-output workspaceResourceId string = workspace.id
-output applicationInsightsResourceId string = insights.id
+output workspaceResourceId string = effectiveWorkspaceResourceId
+output applicationInsightsResourceId string = createMonitoringWorkspace ? insights.id : ''
 output actionGroupResourceId string = actionGroup.id
+output grafanaPrivateEndpointId string = grafanaPrivateEndpointEnabled ? grafanaPrivateEndpoint.id : ''
+output grafanaPrivateDnsZoneId string = effectiveGrafanaPrivateDnsZoneId
+output grafanaAmplsManagedPrivateEndpointId string = !empty(monitorPrivateLinkScopeId) ? grafanaAmplsManagedPrivateEndpoint.id : ''
 output dashboardConfiguration object = {
-  monitoringWorkspaceResourceId: workspace.id
+  monitoringWorkspaceResourceId: effectiveWorkspaceResourceId
   telemetryWorkspaceResourceId: telemetryWorkspaceResourceId
   foundryAccount: foundryDashboardAccount
   ptuAccount: ptuDashboardAccount

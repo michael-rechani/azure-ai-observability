@@ -15,11 +15,11 @@ output "grafana_principal_id" {
 }
 
 output "workspace_resource_id" {
-  value = azurerm_log_analytics_workspace.monitoring.id
+  value = local.monitoring_workspace_id
 }
 
 output "agent_alerts_workspace_resource_id" {
-  description = "Log Analytics workspace ARM ID targeted by agent log alerts (the configured existing telemetry workspace, or the new monitoring workspace)."
+  description = "Log Analytics workspace ARM ID targeted by agent log alerts (agent_alerts_workspace_resource_id when set, otherwise existing_monitoring_workspace_id when reusing a workspace, or the new monitoring workspace)."
   value       = local.agent_alerts_workspace_id
 }
 
@@ -33,11 +33,26 @@ output "alert_thresholds" {
 }
 
 output "application_insights_resource_id" {
-  value = azurerm_application_insights.monitoring.id
+  value = var.create_monitoring_workspace ? azurerm_application_insights.monitoring[0].id : null
 }
 
 output "action_group_resource_id" {
   value = azurerm_monitor_action_group.notifications.id
+}
+
+output "grafana_private_endpoint_id" {
+  description = "ARM resource ID of the inbound Grafana Private Endpoint, or null when private endpoint access is disabled."
+  value       = local.grafana_private_endpoint_enabled ? azurerm_private_endpoint.grafana[0].id : null
+}
+
+output "grafana_private_dns_zone_id" {
+  description = "ARM resource ID of the privatelink.grafana.azure.com Private DNS zone attached to the Grafana Private Endpoint, or null when DNS is not attached by this stack."
+  value       = local.grafana_private_dns_zone_id
+}
+
+output "grafana_ampls_managed_private_endpoint_id" {
+  description = "ARM resource ID of the outbound Grafana Managed Private Endpoint to the configured AMPLS, or null when disabled."
+  value       = var.monitor_private_link_scope_id != null ? azurerm_dashboard_grafana_managed_private_endpoint.ampls[0].id : null
 }
 
 output "cost_infinity_tenant_id" {

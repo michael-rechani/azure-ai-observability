@@ -39,7 +39,8 @@ class BicepDeploymentTests(unittest.TestCase):
     def run_harness(self, action, values=None, mode="new", endpoint=None, what_if=False, business_overview=True,
                     cost_infinity=False,
                     infinity_secret=None, plugin_missing=False, infinity_scope=None, infinity_alert=True,
-                    alert_interval=None, alert_pending=None, mint_fails=False, alert_thresholds=None):
+                    alert_interval=None, alert_pending=None, mint_fails=False, alert_thresholds=None,
+                    skip_grafana=False, ampls_mpe=False):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             parameter_data = parameters() if values is None else values
@@ -63,6 +64,8 @@ class BicepDeploymentTests(unittest.TestCase):
                 "TEST_BUNDLE": str(bundle),
                 "TEST_LOG": str(log),
                 "TEST_WHAT_IF": str(what_if).lower(),
+                "TEST_SKIP_GRAFANA": str(skip_grafana).lower(),
+                "TEST_AMPLS_MPE": str(ampls_mpe).lower(),
                 "TEST_BUSINESS_OVERVIEW": str(business_overview).lower(),
                 "TEST_COST_INFINITY": str(cost_infinity).lower(),
                 "TEST_PLUGIN_MISSING": str(plugin_missing).lower(),
@@ -132,6 +135,119 @@ class BicepDeploymentTests(unittest.TestCase):
                 result, _ = self.run_harness("validate", scoped)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("resource group", result.stderr)
+
+    def test_workspace_reuse_and_private_networking_validation(self):
+        valid_workspace_id = (
+            f"/subscriptions/{SUBSCRIPTION}/resourceGroups/platform-rg/"
+            "providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+        )
+        valid_subnet_id = (
+            f"/subscriptions/{SUBSCRIPTION}/resourceGroups/network-rg/"
+            "providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+        )
+        valid_vnet_id = (
+            f"/subscriptions/{SUBSCRIPTION}/resourceGroups/hub-rg/"
+            "providers/Microsoft.Network/virtualNetworks/hub-vnet"
+        )
+        valid_dns_id = (
+            f"/subscriptions/{OTHER_SUBSCRIPTION}/resourceGroups/dns-rg/"
+            "providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com"
+        )
+        valid_ampls_id = (
+            f"/subscriptions/{OTHER_SUBSCRIPTION}/resourceGroups/platform-rg/"
+            "providers/Microsoft.Insights/privateLinkScopes/platform-ampls"
+        )
+
+        valid_managed_dns = parameters()
+        valid_managed_dns["createMonitoringWorkspace"] = {"value": False}
+        valid_managed_dns["existingTelemetryWorkspaces"] = {"value": [{
+            "subscriptionId": SUBSCRIPTION,
+            "resourceGroup": "platform-rg",
+            "name": "platform-logs",
+        }]}
+        valid_managed_dns["dashboardTelemetryWorkspaceResourceId"] = {"value": valid_workspace_id}
+        valid_managed_dns["grafanaPublicNetworkAccess"] = {"value": "Disabled"}
+        valid_managed_dns["grafanaPrivateEndpointSubnetId"] = {"value": valid_subnet_id}
+        valid_managed_dns["grafanaPrivateEndpointLocation"] = {"value": "eastus2"}
+        valid_managed_dns["createGrafanaPrivateDnsZone"] = {"value": True}
+        valid_managed_dns["grafanaPrivateDnsZoneVnetIds"] = {"value": [valid_vnet_id]}
+        valid_managed_dns["monitorPrivateLinkScopeId"] = {"value": valid_ampls_id}
+        result, _ = self.run_harness("validate", valid_managed_dns)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        valid_existing_dns = copy.deepcopy(valid_managed_dns)
+        valid_existing_dns["createGrafanaPrivateDnsZone"] = {"value": False}
+        valid_existing_dns["grafanaPrivateDnsZoneVnetIds"] = {"value": []}
+        valid_existing_dns["grafanaPrivateDnsZoneId"] = {"value": valid_dns_id}
+        result, _ = self.run_harness("validate", valid_existing_dns)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        cases = []
+        missing_ws = parameters()
+        missing_ws["createMonitoringWorkspace"] = {"value": False}
+        cases.append((missing_ws, "dashboardTelemetryWorkspaceResourceId is required"))
+
+        publishers_on_reuse = copy.deepcopy(valid_managed_dns)
+        publishers_on_reuse["telemetryPublisherPrincipals"] = {"value": [{
+            "principalId": "44444444-4444-4444-4444-444444444444",
+            "principalType": "ServicePrincipal",
+        }]}
+        cases.append((publishers_on_reuse, "telemetryPublisherPrincipals requires createMonitoringWorkspace"))
+
+        bad_public_flag = parameters()
+        bad_public_flag["grafanaPublicNetworkAccess"] = {"value": "Private"}
+        cases.append((bad_public_flag, "Enabled or Disabled"))
+
+        disabled_no_subnet = parameters()
+        disabled_no_subnet["grafanaPublicNetworkAccess"] = {"value": "Disabled"}
+        cases.append((disabled_no_subnet, "grafanaPrivateEndpointSubnetId is required"))
+
+        wrong_sub_subnet = parameters()
+        wrong_sub_subnet["grafanaPrivateEndpointSubnetId"] = {"value": valid_subnet_id.replace(SUBSCRIPTION, OTHER_SUBSCRIPTION)}
+        cases.append((wrong_sub_subnet, "monitoring subscription"))
+
+        traversal_subnet = parameters()
+        traversal_subnet["grafanaPrivateEndpointSubnetId"] = {"value": valid_subnet_id.replace("network-rg", "..")}
+        cases.append((traversal_subnet, "path traversal"))
+
+        location_no_subnet = parameters()
+        location_no_subnet["grafanaPrivateEndpointLocation"] = {"value": "eastus2"}
+        cases.append((location_no_subnet, "grafanaPrivateEndpointLocation requires"))
+
+        both_dns = copy.deepcopy(valid_managed_dns)
+        both_dns["grafanaPrivateDnsZoneId"] = {"value": valid_dns_id}
+        cases.append((both_dns, "not both"))
+
+        wrong_dns_zone = copy.deepcopy(valid_existing_dns)
+        wrong_dns_zone["grafanaPrivateDnsZoneId"] = {"value": valid_dns_id.replace("privatelink.grafana.azure.com", "privatelink.monitor.azure.com")}
+        cases.append((wrong_dns_zone, "privatelink.grafana.azure.com"))
+
+        vnets_no_managed = copy.deepcopy(valid_existing_dns)
+        vnets_no_managed["grafanaPrivateDnsZoneVnetIds"] = {"value": [valid_vnet_id]}
+        cases.append((vnets_no_managed, "grafanaPrivateDnsZoneVnetIds requires"))
+
+        dup_vnets = copy.deepcopy(valid_managed_dns)
+        dup_vnets["grafanaPrivateDnsZoneVnetIds"] = {"value": [valid_vnet_id, valid_vnet_id.upper()]}
+        cases.append((dup_vnets, "listed more than once"))
+
+        bad_ampls = parameters()
+        bad_ampls["monitorPrivateLinkScopeId"] = {"value": valid_workspace_id}
+        cases.append((bad_ampls, "privateLinkScopes"))
+
+        for values, expected in cases:
+            with self.subTest(expected=expected):
+                result, _ = self.run_harness("validate", values)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+
+    def test_deploy_skip_grafana_provisioning_skips_http_calls_and_prints_next_steps(self):
+        result, calls = self.run_harness("deploy", skip_grafana=True, ampls_mpe=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls["http"], [])
+        self.assertFalse(Path(calls["parameterTemp"]).exists())
+        self.assertIn("Grafana provisioning skipped", result.stdout)
+        self.assertIn("az grafana mpe refresh", result.stdout)
+        self.assertIn("scripts/provision_grafana.ps1", result.stdout)
 
     def test_grafana_creates_dashboards_with_separate_workspace_defaults(self):
         result, calls = self.run_harness("grafana")
@@ -871,6 +987,76 @@ class BicepTemplateTests(unittest.TestCase):
         self.assertIn("variables('roleKey')", role["properties"]["roleName"])
         self.assertIn("parameters('roleLabel')", role["name"])
         self.assertIn("uniqueString(subscription().id, variables('groupScope'), parameters('stackResourceGroupId'), parameters('namePrefix'))", template["variables"]["roleKey"])
+
+    def test_private_networking_and_workspace_reuse_are_opt_in_in_compiled_template(self):
+        result = subprocess.run(
+            [AZ, "bicep", "build", "--file", str(ROOT / "infra" / "main.bicep"), "--stdout"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        template = json.loads(result.stdout)
+        parameters_ = template["parameters"]
+        self.assertIs(parameters_["createMonitoringWorkspace"]["defaultValue"], True)
+        self.assertEqual(parameters_["monitoringWorkspaceConfigured"]["allowedValues"], [True])
+        self.assertEqual(parameters_["grafanaPublicNetworkAccess"]["defaultValue"], "Enabled")
+        self.assertEqual(parameters_["grafanaPublicNetworkAccess"]["allowedValues"], ["Enabled", "Disabled"])
+        self.assertEqual(parameters_["grafanaPrivateEndpointSubnetId"]["defaultValue"], "")
+        self.assertEqual(parameters_["grafanaPrivateEndpointLocation"]["defaultValue"], "")
+        self.assertEqual(parameters_["grafanaPrivateDnsZoneId"]["defaultValue"], "")
+        self.assertIs(parameters_["createGrafanaPrivateDnsZone"]["defaultValue"], False)
+        self.assertEqual(parameters_["grafanaPrivateDnsZoneVnetIds"]["defaultValue"], [])
+        self.assertEqual(parameters_["monitorPrivateLinkScopeId"]["defaultValue"], "")
+        self.assertEqual(parameters_["privateNetworkingConfigured"]["allowedValues"], [True])
+
+        resources = template["resources"]
+        resources = list(resources.values()) if isinstance(resources, dict) else resources
+        by_type = lambda t: [r for r in resources if r["type"].lower() == t.lower()]
+
+        workspace = by_type("Microsoft.OperationalInsights/workspaces")[0]
+        self.assertIn("createMonitoringWorkspace", workspace["condition"])
+        insights = by_type("Microsoft.Insights/components")[0]
+        self.assertIn("createMonitoringWorkspace", insights["condition"])
+
+        grafana = by_type("Microsoft.Dashboard/grafana")[0]
+        self.assertEqual(grafana["properties"]["publicNetworkAccess"], "[parameters('grafanaPublicNetworkAccess')]")
+
+        pe = by_type("Microsoft.Network/privateEndpoints")[0]
+        self.assertIn("grafanaPrivateEndpointEnabled", pe["condition"])
+        self.assertEqual(pe["location"], "[variables('effectiveGrafanaPrivateEndpointLocation')]")
+        self.assertEqual(pe["properties"]["privateLinkServiceConnections"][0]["properties"]["groupIds"], ["grafana"])
+
+        dns_group = by_type("Microsoft.Network/privateEndpoints/privateDnsZoneGroups")[0]
+        self.assertIn("createGrafanaPrivateDnsZone", dns_group["condition"])
+        self.assertIn("grafanaPrivateDnsZoneId", dns_group["condition"])
+
+        dns_zone = by_type("Microsoft.Network/privateDnsZones")[0]
+        self.assertEqual(dns_zone["name"], "privatelink.grafana.azure.com")
+        self.assertIn("createGrafanaPrivateDnsZone", dns_zone["condition"])
+
+        vnet_link = by_type("Microsoft.Network/privateDnsZones/virtualNetworkLinks")[0]
+        self.assertEqual(
+            template["variables"]["grafanaDnsVnetLinks"],
+            "[union(variables('grafanaDnsVnetCandidates'), createArray())]",
+        )
+        self.assertEqual(vnet_link["properties"]["registrationEnabled"], False)
+
+        ampls_mpe = by_type("Microsoft.Dashboard/grafana/managedPrivateEndpoints")[0]
+        self.assertIn("ampls-mpe", ampls_mpe["name"])
+        self.assertIn("monitorPrivateLinkScopeId", ampls_mpe["condition"])
+        self.assertEqual(ampls_mpe["properties"]["groupIds"], ["azuremonitor"])
+        self.assertEqual(ampls_mpe["properties"]["privateLinkResourceId"], "[parameters('monitorPrivateLinkScopeId')]")
+
+        alert = by_type("Microsoft.Insights/scheduledQueryRules")[0]
+        self.assertEqual(alert["properties"]["scopes"], ["[variables('telemetryWorkspaceResourceId')]"])
+        self.assertIn("effectiveWorkspaceResourceId", template["variables"]["telemetryWorkspaceResourceId"])
+        self.assertIn("createMonitoringWorkspace", template["variables"]["effectiveWorkspaceResourceId"])
+
+        for output_name in (
+            "grafanaPrivateEndpointId",
+            "grafanaPrivateDnsZoneId",
+            "grafanaAmplsManagedPrivateEndpointId",
+        ):
+            self.assertIn(output_name, template["outputs"])
 
 
 if __name__ == "__main__":

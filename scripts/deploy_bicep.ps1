@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)]
     [string] $ParametersFile,
     [System.Security.SecureString] $CostInfinityClientSecret,
-    [switch] $WhatIf
+    [switch] $WhatIf,
+    [switch] $SkipGrafanaProvisioning
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,6 +68,21 @@ try {
         throw 'Azure deployment did not return the required Grafana endpoint and dashboard configuration.'
     }
 
+    $hasAmplsMpe = $outputs.ContainsKey('grafanaAmplsManagedPrivateEndpointId') -and
+        $null -ne $outputs.grafanaAmplsManagedPrivateEndpointId -and
+        -not [string]::IsNullOrWhiteSpace([string]$outputs.grafanaAmplsManagedPrivateEndpointId.value)
+
+    if ($SkipGrafanaProvisioning) {
+        Write-Host "Azure resources deployed (Grafana provisioning skipped). Grafana: $($outputs.grafanaEndpoint.value)"
+        if ($hasAmplsMpe) {
+            Write-Host 'Next: approve the pending Managed Private Endpoint connection on the target AMPLS, run az grafana mpe refresh, then run scripts/provision_grafana.ps1 from a host with access to the Grafana endpoint.'
+        }
+        else {
+            Write-Host 'Next: run scripts/provision_grafana.ps1 from a host with access to the Grafana endpoint.'
+        }
+        return
+    }
+
     $provisionArguments = @{
         Endpoint = $outputs.grafanaEndpoint.value
         SubscriptionId = $SubscriptionId
@@ -78,6 +94,9 @@ try {
     & (Join-Path $PSScriptRoot 'provision_grafana.ps1') @provisionArguments
 
     Write-Host "Azure resources and Grafana dashboards deployed. Grafana: $($outputs.grafanaEndpoint.value)"
+    if ($hasAmplsMpe) {
+        Write-Host 'Next: approve the pending Managed Private Endpoint connection on the target AMPLS and run az grafana mpe refresh so Grafana can query private Azure Monitor workspaces.'
+    }
 }
 finally {
     if (Test-Path -LiteralPath $parameterTemp -PathType Leaf) {

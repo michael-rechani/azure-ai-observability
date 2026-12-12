@@ -3,7 +3,7 @@ variable "grafana_endpoint" {
   type        = string
   validation {
     condition     = can(regex("(?i)^https://[a-z0-9][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)*\\.grafana\\.azure\\.com/?$", var.grafana_endpoint))
-    error_message = "grafana_endpoint must be a public Azure Managed Grafana HTTPS host without credentials, a path, or a custom port."
+    error_message = "grafana_endpoint must be an Azure Managed Grafana HTTPS host without credentials, a path, or a custom port."
   }
 }
 

@@ -24,6 +24,14 @@ function Assert-TargetName {
     }
 }
 
+function Assert-SafeResourceSegment {
+    param([string] $Value, [string] $Description)
+    Assert-TargetName $Value $Description
+    if ($Value -in @('.', '..') -or $Value -match '[\\%?#\x00-\x1f\x7f]') {
+        throw "$Description cannot contain path traversal, URI delimiters, backslashes, or control characters."
+    }
+}
+
 function Test-BicepDeploymentParameters {
     param([hashtable] $Parameters, [string] $SubscriptionId)
 
@@ -101,6 +109,97 @@ function Test-BicepDeploymentParameters {
     $telemetryWorkspace = [string](Get-BicepParameter $Parameters 'dashboardTelemetryWorkspaceResourceId' '')
     if ($telemetryWorkspace -and -not $workspaceIds.Contains($telemetryWorkspace)) {
         throw 'dashboardTelemetryWorkspaceResourceId must identify an entry in existingTelemetryWorkspaces; leave it empty to use the new workspace.'
+    }
+
+    $createMonitoringWorkspace = [bool](Get-BicepParameter $Parameters 'createMonitoringWorkspace' $true)
+    $telemetryPublishers = @(Get-BicepParameter $Parameters 'telemetryPublisherPrincipals' @())
+    if (-not $createMonitoringWorkspace) {
+        if (-not $telemetryWorkspace) {
+            throw 'dashboardTelemetryWorkspaceResourceId is required when createMonitoringWorkspace is false.'
+        }
+        if ($telemetryPublishers.Count -gt 0) {
+            throw 'telemetryPublisherPrincipals requires createMonitoringWorkspace = true because no Application Insights resource is created when reusing an existing workspace.'
+        }
+    }
+
+    $grafanaPublicAccess = [string](Get-BicepParameter $Parameters 'grafanaPublicNetworkAccess' 'Enabled')
+    if ($grafanaPublicAccess -cnotin @('Enabled', 'Disabled')) {
+        throw 'grafanaPublicNetworkAccess must be Enabled or Disabled.'
+    }
+
+    $peSubnetId = [string](Get-BicepParameter $Parameters 'grafanaPrivateEndpointSubnetId' '')
+    if ($grafanaPublicAccess -ceq 'Disabled' -and -not $peSubnetId) {
+        throw 'grafanaPrivateEndpointSubnetId is required when grafanaPublicNetworkAccess is Disabled.'
+    }
+    if ($peSubnetId) {
+        if ($peSubnetId -notmatch '^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Network/virtualNetworks/([^/]+)/subnets/([^/]+)$') {
+            throw 'grafanaPrivateEndpointSubnetId must be a valid Azure subnet ARM resource ID.'
+        }
+        Assert-RealGuid $Matches[1] 'grafanaPrivateEndpointSubnetId subscription ID'
+        if ($Matches[1] -ine $SubscriptionId) {
+            throw 'grafanaPrivateEndpointSubnetId must be in the monitoring subscription.'
+        }
+        Assert-SafeResourceSegment $Matches[2] 'grafanaPrivateEndpointSubnetId resource group'
+        Assert-SafeResourceSegment $Matches[3] 'grafanaPrivateEndpointSubnetId virtual network'
+        Assert-SafeResourceSegment $Matches[4] 'grafanaPrivateEndpointSubnetId subnet'
+    }
+
+    $peLocation = [string](Get-BicepParameter $Parameters 'grafanaPrivateEndpointLocation' '')
+    if ($peLocation) {
+        if (-not $peSubnetId) {
+            throw 'grafanaPrivateEndpointLocation requires grafanaPrivateEndpointSubnetId.'
+        }
+        if ($peLocation -notmatch '^[A-Za-z0-9-]+$') {
+            throw 'grafanaPrivateEndpointLocation must be a valid Azure region name.'
+        }
+    }
+
+    $createDnsZone = [bool](Get-BicepParameter $Parameters 'createGrafanaPrivateDnsZone' $false)
+    $dnsZoneId = [string](Get-BicepParameter $Parameters 'grafanaPrivateDnsZoneId' '')
+    $dnsVnetIds = @(Get-BicepParameter $Parameters 'grafanaPrivateDnsZoneVnetIds' @())
+    if ($createDnsZone -and $dnsZoneId) {
+        throw 'Set either grafanaPrivateDnsZoneId or createGrafanaPrivateDnsZone, not both.'
+    }
+    if ($createDnsZone -and -not $peSubnetId) {
+        throw 'createGrafanaPrivateDnsZone requires grafanaPrivateEndpointSubnetId.'
+    }
+    if ($dnsZoneId) {
+        if (-not $peSubnetId) {
+            throw 'grafanaPrivateDnsZoneId requires grafanaPrivateEndpointSubnetId.'
+        }
+        if ($dnsZoneId -notmatch '(?i)^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Network/privateDnsZones/privatelink\.grafana\.azure\.com$') {
+            throw 'grafanaPrivateDnsZoneId must be a valid ARM resource ID for the privatelink.grafana.azure.com Private DNS zone.'
+        }
+        Assert-RealGuid $Matches[1] 'grafanaPrivateDnsZoneId subscription ID'
+        Assert-SafeResourceSegment $Matches[2] 'grafanaPrivateDnsZoneId resource group'
+    }
+    if ($dnsVnetIds.Count -gt 0) {
+        if (-not $createDnsZone) {
+            throw 'grafanaPrivateDnsZoneVnetIds requires createGrafanaPrivateDnsZone = true.'
+        }
+        $seenVnets = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($vnetId in $dnsVnetIds) {
+            $vnetText = [string]$vnetId
+            if ($vnetText -notmatch '^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Network/virtualNetworks/([^/]+)$') {
+                throw 'grafanaPrivateDnsZoneVnetIds must contain valid Azure virtual network ARM resource IDs.'
+            }
+            Assert-RealGuid $Matches[1] 'grafanaPrivateDnsZoneVnetIds subscription ID'
+            Assert-SafeResourceSegment $Matches[2] 'grafanaPrivateDnsZoneVnetIds resource group'
+            Assert-SafeResourceSegment $Matches[3] 'grafanaPrivateDnsZoneVnetIds virtual network'
+            if (-not $seenVnets.Add($vnetText)) {
+                throw "Virtual network in grafanaPrivateDnsZoneVnetIds is listed more than once: $vnetText"
+            }
+        }
+    }
+
+    $amplsId = [string](Get-BicepParameter $Parameters 'monitorPrivateLinkScopeId' '')
+    if ($amplsId) {
+        if ($amplsId -notmatch '^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Insights/privateLinkScopes/([^/]+)$') {
+            throw 'monitorPrivateLinkScopeId must be a valid Azure Monitor Private Link Scope (Microsoft.Insights/privateLinkScopes) ARM resource ID.'
+        }
+        Assert-RealGuid $Matches[1] 'monitorPrivateLinkScopeId subscription ID'
+        Assert-SafeResourceSegment $Matches[2] 'monitorPrivateLinkScopeId resource group'
+        Assert-SafeResourceSegment $Matches[3] 'monitorPrivateLinkScopeId scope name'
     }
 
     if ([bool](Get-BicepParameter $Parameters 'enableCostInfinity' $false)) {

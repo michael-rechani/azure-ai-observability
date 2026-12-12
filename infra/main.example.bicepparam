@@ -41,7 +41,22 @@ param ptuDashboardAccount = {
 }
 
 // Set to a listed existing telemetry workspace ARM ID if agent data lives elsewhere; dashboards and agent alerts both use it.
+// Required when createMonitoringWorkspace is false.
 param dashboardTelemetryWorkspaceResourceId = ''
+
+// Optional existing-workspace reuse and private networking (see docs/private-networking.md):
+// Set createMonitoringWorkspace = false to reuse an existing Log Analytics workspace (listed in
+// existingTelemetryWorkspaces and dashboardTelemetryWorkspaceResourceId) instead of creating a new workspace
+// and Application Insights resource.
+// param createMonitoringWorkspace = false
+// param monitorPrivateLinkScopeId = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.Insights/privateLinkScopes/platform-ampls'
+// param grafanaPublicNetworkAccess = 'Disabled'
+// param grafanaPrivateEndpointSubnetId = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet'
+// param grafanaPrivateEndpointLocation = 'eastus' // Optional override if the VNet is in another region.
+// Attach either an existing privatelink.grafana.azure.com zone, or set createGrafanaPrivateDnsZone = true.
+// param grafanaPrivateDnsZoneId = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/dns-rg/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com'
+// param createGrafanaPrivateDnsZone = true
+// param grafanaPrivateDnsZoneVnetIds = []
 
 // Verify the telemetry schema and guaranteed traffic before enabling agent alerts.
 // When dashboardTelemetryWorkspaceResourceId is set, agent alerts query that workspace instead of the new monitoring workspace.

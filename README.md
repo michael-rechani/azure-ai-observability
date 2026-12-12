@@ -129,7 +129,7 @@ tests/       Dashboard and deployment checks
 
 - Grafana uses a managed identity and scoped read roles, without model management permissions.
 - Application Insights local authentication is disabled; senders need Entra authentication and the **Monitoring Metrics Publisher** role.
-- Endpoints are public with Entra authorization; private networking requires a separate design.
+- Endpoints are public with Entra authorization by default; opt-in Private Endpoint, AMPLS Managed Private Endpoint, and existing-workspace reuse support are documented in [private networking](docs/private-networking.md) (not yet verified live).
 - Log retention defaults to 30 days and ingestion to 1 GB per day; the cap can cause gaps and is not a spending limit.
 - Opt-in Infinity billed-cost queries use a shared service principal with a rotating secret stored in Grafana and Terraform state. Query editors inherit its cost access; Grafana Viewer is **not** a per-viewer data-isolation boundary. Prefer the narrower `resourceGroupManaged` scope; review [permissions and limitations](docs/costs.md).
 - Grafana, telemetry and alerts can incur charges; PTU and reservation charges are separate. Budgets notify but do not cap spending.

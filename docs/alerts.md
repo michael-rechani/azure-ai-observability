@@ -49,10 +49,10 @@ The KQL rules read both `AppRequests` and `AppDependencies` and match spans with
 
 No server-side Foundry spans were observed in the connected Application Insights resource in the Lab test (see [agent telemetry](telemetry.md#what-foundry-did-and-did-not-emit)), so these rules measure the calling application's instrumentation. An agent invoked by an uninstrumented caller is invisible to them.
 
-By default, the included agent rules query the **new monitoring workspace**, and both deployment paths let you align them with an existing telemetry workspace so alerts and dashboards inspect the same logs:
+By default, the included agent rules query the active monitoring workspace (`existing_monitoring_workspace_id` / `dashboardTelemetryWorkspaceResourceId` when `create_monitoring_workspace` / `createMonitoringWorkspace` is `false`, otherwise the new monitoring workspace), and both deployment paths also let you align them with an existing telemetry workspace so alerts and dashboards inspect the same logs:
 
-- **Bicep:** When `dashboardTelemetryWorkspaceResourceId` is set, the agent alert rules automatically target that workspace instead of the new monitoring workspace.
-- **Terraform:** Set `agent_alerts_workspace_resource_id` in `terraform/azure` (must also be listed in `existing_telemetry_workspace_ids`) to target an existing telemetry workspace; leave it `null` to target the new monitoring workspace.
+- **Bicep:** When `dashboardTelemetryWorkspaceResourceId` is set, the agent alert rules automatically target that workspace instead of the new monitoring workspace (and setting `createMonitoringWorkspace = false` reuses that workspace without creating a new one).
+- **Terraform:** Set `agent_alerts_workspace_resource_id` in `terraform/azure` (must be listed in `existing_telemetry_workspace_ids` or match `existing_monitoring_workspace_id`) to target an existing telemetry workspace; leave it `null` to target the active monitoring workspace (`existing_monitoring_workspace_id` when `create_monitoring_workspace = false`, or the new monitoring workspace).
 
 If your agents send data to a different workspace than the one targeted by the alert rules, the heartbeat rule can still report missing runs incorrectly.
 
