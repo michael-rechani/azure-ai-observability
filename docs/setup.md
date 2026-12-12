@@ -98,7 +98,7 @@ The repository's offline CI cannot verify live data, KQL execution, model/SKU su
 
 ## Private networking
 
-Grafana and the new telemetry resources use public endpoints with authorization in this starter. For network-isolated environments, design Grafana private endpoints/outbound managed private endpoints plus Azure Monitor Private Link Scope, private DNS, and a deployment/ingestion host with the right network access. Do not simply disable public access without providing private paths. Existing Foundry inference network settings are untouched.
+Grafana and the new telemetry resources use public endpoints with Entra authorization by default. Both the Terraform and Bicep paths now include opt-in support for reusing an existing private Log Analytics workspace, adding an outbound Managed Private Endpoint from Grafana to an Azure Monitor Private Link Scope (AMPLS), deploying an inbound Grafana Private Endpoint with Private DNS options, and disabling Grafana public network access. See [private networking and workspace reuse](private-networking.md) for the configuration reference, AMPLS approval and refresh steps, and VNet-connected dashboard provisioning (not yet verified live). Existing Foundry inference network settings are untouched.
 
 ## Troubleshooting
 

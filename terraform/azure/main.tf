@@ -10,18 +10,42 @@ resource "azurerm_resource_group" "monitoring" {
 }
 
 locals {
-  resource_group_name = var.create_resource_group ? azurerm_resource_group.monitoring[0].name : data.azurerm_resource_group.monitoring[0].name
-  resource_group_id   = var.create_resource_group ? azurerm_resource_group.monitoring[0].id : data.azurerm_resource_group.monitoring[0].id
-  suffix              = substr(sha256(lower(var.create_resource_group ? "/subscriptions/${var.subscription_id}/resourceGroups/${var.resource_group_name}" : data.azurerm_resource_group.monitoring[0].id)), 0, 8)
-  grafana_name        = "${var.name_prefix}-${local.suffix}"
-  alert_accounts      = { for key, account in var.monitored_accounts : key => account if var.enable_ptu_alerts && length(account.ptu_deployments) > 0 }
-  agent_alert_suffix  = "${var.name_prefix}-${local.suffix}-agent"
+  resource_group_name                        = var.create_resource_group ? azurerm_resource_group.monitoring[0].name : data.azurerm_resource_group.monitoring[0].name
+  resource_group_id                          = var.create_resource_group ? azurerm_resource_group.monitoring[0].id : data.azurerm_resource_group.monitoring[0].id
+  suffix                                     = substr(sha256(lower(var.create_resource_group ? "/subscriptions/${var.subscription_id}/resourceGroups/${var.resource_group_name}" : data.azurerm_resource_group.monitoring[0].id)), 0, 8)
+  grafana_name                               = "${var.name_prefix}-${local.suffix}"
+  monitoring_workspace_id                    = var.create_monitoring_workspace ? azurerm_log_analytics_workspace.monitoring[0].id : var.existing_monitoring_workspace_id
+  existing_workspace_ids_lower               = [for id in var.existing_telemetry_workspace_ids : lower(id)]
+  grant_existing_monitoring_workspace_reader = !var.create_monitoring_workspace ? !contains(local.existing_workspace_ids_lower, lower(var.existing_monitoring_workspace_id)) : false
+  alert_accounts                             = { for key, account in var.monitored_accounts : key => account if var.enable_ptu_alerts && length(account.ptu_deployments) > 0 }
+  agent_alert_suffix                         = "${var.name_prefix}-${local.suffix}-agent"
 
   # Suffix for the Infinity cost resource names; changing it renames those resources.
   cost_suffix = substr(sha256(lower("${var.subscription_id}/${var.resource_group_name}/${var.name_prefix}")), 0, 12)
 }
 
+moved {
+  from = azurerm_log_analytics_workspace.monitoring
+  to   = azurerm_log_analytics_workspace.monitoring[0]
+}
+
+moved {
+  from = azurerm_application_insights.monitoring
+  to   = azurerm_application_insights.monitoring[0]
+}
+
+moved {
+  from = azurerm_role_assignment.workspace_reader
+  to   = azurerm_role_assignment.workspace_reader[0]
+}
+
+moved {
+  from = azurerm_role_assignment.insights_reader
+  to   = azurerm_role_assignment.insights_reader[0]
+}
+
 resource "azurerm_log_analytics_workspace" "monitoring" {
+  count                      = var.create_monitoring_workspace ? 1 : 0
   name                       = "${var.name_prefix}-logs-${local.suffix}"
   location                   = var.location
   resource_group_name        = local.resource_group_name
@@ -33,11 +57,12 @@ resource "azurerm_log_analytics_workspace" "monitoring" {
 }
 
 resource "azurerm_application_insights" "monitoring" {
+  count                        = var.create_monitoring_workspace ? 1 : 0
   name                         = "${var.name_prefix}-appinsights-${local.suffix}"
   location                     = var.location
   resource_group_name          = local.resource_group_name
   application_type             = "web"
-  workspace_id                 = azurerm_log_analytics_workspace.monitoring.id
+  workspace_id                 = azurerm_log_analytics_workspace.monitoring[0].id
   local_authentication_enabled = false
   internet_ingestion_enabled   = true
   internet_query_enabled       = true
@@ -51,7 +76,7 @@ resource "azurerm_dashboard_grafana" "monitoring" {
   sku                               = "Standard"
   api_key_enabled                   = false
   deterministic_outbound_ip_enabled = false
-  public_network_access_enabled     = true
+  public_network_access_enabled     = var.grafana_public_network_access_enabled
   zone_redundancy_enabled           = false
   identity {
     type = "SystemAssigned"
@@ -75,7 +100,8 @@ resource "azurerm_role_assignment" "grafana_viewer" {
 }
 
 resource "azurerm_role_assignment" "workspace_reader" {
-  scope                            = azurerm_log_analytics_workspace.monitoring.id
+  count                            = var.create_monitoring_workspace ? 1 : 0
+  scope                            = azurerm_log_analytics_workspace.monitoring[0].id
   role_definition_name             = "Log Analytics Reader"
   principal_id                     = azurerm_dashboard_grafana.monitoring.identity[0].principal_id
   principal_type                   = "ServicePrincipal"
@@ -83,7 +109,8 @@ resource "azurerm_role_assignment" "workspace_reader" {
 }
 
 resource "azurerm_role_assignment" "insights_reader" {
-  scope                            = azurerm_application_insights.monitoring.id
+  count                            = var.create_monitoring_workspace ? 1 : 0
+  scope                            = azurerm_application_insights.monitoring[0].id
   role_definition_name             = "Monitoring Reader"
   principal_id                     = azurerm_dashboard_grafana.monitoring.identity[0].principal_id
   principal_type                   = "ServicePrincipal"
@@ -108,9 +135,18 @@ resource "azurerm_role_assignment" "existing_workspace_reader" {
   skip_service_principal_aad_check = true
 }
 
+resource "azurerm_role_assignment" "existing_monitoring_workspace_reader" {
+  count                            = local.grant_existing_monitoring_workspace_reader ? 1 : 0
+  scope                            = var.existing_monitoring_workspace_id
+  role_definition_name             = "Log Analytics Reader"
+  principal_id                     = azurerm_dashboard_grafana.monitoring.identity[0].principal_id
+  principal_type                   = "ServicePrincipal"
+  skip_service_principal_aad_check = true
+}
+
 resource "azurerm_role_assignment" "telemetry_publisher" {
-  for_each                         = var.telemetry_publisher_principals
-  scope                            = azurerm_application_insights.monitoring.id
+  for_each                         = var.create_monitoring_workspace ? var.telemetry_publisher_principals : {}
+  scope                            = azurerm_application_insights.monitoring[0].id
   role_definition_name             = "Monitoring Metrics Publisher"
   principal_id                     = each.value.principal_id
   principal_type                   = each.value.principal_type
@@ -202,7 +238,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "agent_failure_rate" {
   enabled                 = true
   evaluation_frequency    = "PT5M"
   window_duration         = "PT10M"
-  scopes                  = [azurerm_log_analytics_workspace.monitoring.id]
+  scopes                  = [local.monitoring_workspace_id]
   severity                = 2
   auto_mitigation_enabled = true
   criteria {
@@ -233,7 +269,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "agent_p95_latency" {
   enabled                 = true
   evaluation_frequency    = "PT5M"
   window_duration         = "PT10M"
-  scopes                  = [azurerm_log_analytics_workspace.monitoring.id]
+  scopes                  = [local.monitoring_workspace_id]
   severity                = 2
   auto_mitigation_enabled = true
   criteria {
@@ -262,7 +298,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "agent_heartbeat" {
   enabled                 = true
   evaluation_frequency    = "PT5M"
   window_duration         = "PT15M"
-  scopes                  = [azurerm_log_analytics_workspace.monitoring.id]
+  scopes                  = [local.monitoring_workspace_id]
   severity                = 2
   auto_mitigation_enabled = true
   criteria {

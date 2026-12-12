@@ -49,7 +49,7 @@ The KQL rules read both `AppRequests` and `AppDependencies` and match spans with
 
 No server-side Foundry spans were observed in the connected Application Insights resource in the Lab test (see [agent telemetry](telemetry.md#what-foundry-did-and-did-not-emit)), so these rules measure the calling application's instrumentation. An agent invoked by an uninstrumented caller is invisible to them.
 
-The included agent rules always query the **new monitoring workspace**, even when a dashboard is configured to read an existing telemetry workspace. If your agents send data elsewhere, route the telemetry to the monitoring workspace or create separate alert rules scoped to the existing workspace; otherwise the heartbeat can report missing runs incorrectly.
+The included agent rules query the monitoring workspace: when `create_monitoring_workspace` (`createMonitoringWorkspace`) is `false`, they target the reused workspace (`existing_monitoring_workspace_id` / `dashboardTelemetryWorkspaceResourceId`); when `true`, they query the **new monitoring workspace**, even if a dashboard is pointed at a separate existing telemetry workspace. If your agents send data elsewhere, reuse that workspace or create separate alert rules scoped to it; otherwise the heartbeat can report missing runs incorrectly.
 
 Evaluation pass-rate regression and dependency failures are visible through workspace queries/dashboards but are not provisioned as alert rules; after confirming the relevant evaluator/dependency event schema, configure Azure Monitor scheduled-query rules or Grafana alert rules for:
 

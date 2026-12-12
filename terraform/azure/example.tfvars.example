@@ -19,6 +19,20 @@ existing_telemetry_workspace_ids = []
 telemetry_publisher_principals   = {}
 enable_agent_alerts              = false
 monthly_ai_cost_budget_amount    = 0
+# Optional existing-workspace reuse and private networking (see docs/private-networking.md):
+# Set create_monitoring_workspace = false to reuse an existing Log Analytics workspace (for example a private
+# landing-zone workspace behind an AMPLS) instead of creating a new workspace and Application Insights resource.
+# create_monitoring_workspace           = false
+# existing_monitoring_workspace_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+# monitor_private_link_scope_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.Insights/privateLinkScopes/platform-ampls"
+# grafana_public_network_access_enabled = false
+# grafana_private_endpoint_subnet_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+# grafana_private_endpoint_location     = "eastus" # Optional override if the VNet is in another region.
+# Attach either an existing privatelink.grafana.azure.com zone, or set create_grafana_private_dns_zone = true.
+# grafana_private_dns_zone_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/dns-rg/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com"
+# create_grafana_private_dns_zone       = true
+# grafana_private_dns_zone_vnet_ids     = []
+#
 # Billed cost in Grafana: Grafana queries Cost Management directly through the Infinity plugin. It adds no cluster
 # or storage, but it is NOT secretless: Terraform creates an app registration, service principal and rotating client
 # secret (needs an Entra role that can create applications), and the secret reaches only the Grafana stage through

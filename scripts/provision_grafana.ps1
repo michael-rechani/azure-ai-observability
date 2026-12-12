@@ -17,7 +17,7 @@ if (-not [uri]::TryCreate($Endpoint, [UriKind]::Absolute, [ref] $uri) -or
     $uri.Scheme -cne 'https' -or $uri.Port -ne 443 -or $uri.UserInfo -or
     $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment -or
     $uri.Host -notmatch '^(?i:[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*\.grafana\.azure\.com)$') {
-    throw 'Grafana endpoint must be a public Azure Managed Grafana HTTPS host with no credentials, path, query, or custom port.'
+    throw 'Grafana endpoint must be an Azure Managed Grafana HTTPS host with no credentials, path, query, or custom port.'
 }
 $Endpoint = $uri.GetLeftPart([UriPartial]::Authority)
 $parsedSubscription = [guid]::Empty

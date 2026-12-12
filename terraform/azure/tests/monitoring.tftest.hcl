@@ -36,6 +36,26 @@ mock_provider "azurerm" {
       }
     }
   }
+  mock_resource "azurerm_private_endpoint" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Network/privateEndpoints/grafana-pe"
+    }
+  }
+  mock_resource "azurerm_private_dns_zone" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com"
+    }
+  }
+  mock_resource "azurerm_dashboard_grafana_managed_private_endpoint" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Dashboard/grafana/grafana/managedPrivateEndpoints/ampls-mpe"
+    }
+  }
+  mock_resource "azurerm_monitor_action_group" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Insights/actionGroups/notifications"
+    }
+  }
 }
 
 variables {
@@ -590,3 +610,243 @@ run "cost_infinity_group_scope_requires_monitored_accounts" {
   }
   expect_failures = [azapi_update_resource.grafana_infinity_plugin]
 }
+
+run "private_networking_is_opt_in_by_default" {
+  command = plan
+  assert {
+    condition = (
+      azurerm_dashboard_grafana.monitoring.public_network_access_enabled == true &&
+      length(azurerm_log_analytics_workspace.monitoring) == 1 &&
+      length(azurerm_application_insights.monitoring) == 1 &&
+      length(azurerm_role_assignment.existing_monitoring_workspace_reader) == 0 &&
+      length(azurerm_private_endpoint.grafana) == 0 &&
+      length(azurerm_private_dns_zone.grafana) == 0 &&
+      length(azurerm_private_dns_zone_virtual_network_link.grafana) == 0 &&
+      length(azurerm_dashboard_grafana_managed_private_endpoint.ampls) == 0 &&
+      output.grafana_private_endpoint_id == null &&
+      output.grafana_private_dns_zone_id == null &&
+      output.grafana_ampls_managed_private_endpoint_id == null
+    )
+    error_message = "Private networking must remain opt-in and default deployments must preserve public access and workspace creation."
+  }
+}
+
+run "reuse_existing_monitoring_workspace_and_scope_agent_alerts" {
+  command = plan
+  variables {
+    create_monitoring_workspace      = false
+    existing_monitoring_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+    enable_agent_alerts              = true
+  }
+  assert {
+    condition = (
+      length(azurerm_log_analytics_workspace.monitoring) == 0 &&
+      length(azurerm_application_insights.monitoring) == 0 &&
+      length(azurerm_role_assignment.workspace_reader) == 0 &&
+      length(azurerm_role_assignment.insights_reader) == 0 &&
+      length(azurerm_role_assignment.existing_monitoring_workspace_reader) == 1 &&
+      azurerm_role_assignment.existing_monitoring_workspace_reader[0].role_definition_name == "Log Analytics Reader" &&
+      azurerm_role_assignment.existing_monitoring_workspace_reader[0].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+    )
+    error_message = "Reusing an existing workspace must omit new Log Analytics and Application Insights resources and grant Log Analytics Reader on the reused workspace."
+  }
+  assert {
+    condition = (
+      output.workspace_resource_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs" &&
+      output.application_insights_resource_id == null &&
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_failure_rate).scopes) == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs" &&
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_p95_latency).scopes) == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs" &&
+      one(one(azurerm_monitor_scheduled_query_rules_alert_v2.agent_heartbeat).scopes) == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+    )
+    error_message = "Outputs and agent alert rules must target the reused workspace when create_monitoring_workspace is false."
+  }
+}
+
+run "reuse_existing_monitoring_workspace_avoids_duplicate_reader_role" {
+  command = plan
+  variables {
+    create_monitoring_workspace      = false
+    existing_monitoring_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Platform-RG/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+    existing_telemetry_workspace_ids = [
+      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+    ]
+  }
+  assert {
+    condition = (
+      length(azurerm_role_assignment.existing_monitoring_workspace_reader) == 0 &&
+      length(azurerm_role_assignment.existing_workspace_reader) == 1
+    )
+    error_message = "Reusing a workspace already listed in existing_telemetry_workspace_ids must not create a duplicate Log Analytics Reader assignment."
+  }
+}
+
+run "private_grafana_with_managed_dns_and_ampls_mpe" {
+  command = plan
+  variables {
+    grafana_public_network_access_enabled = false
+    grafana_private_endpoint_subnet_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+    grafana_private_endpoint_location     = "eastus2"
+    create_grafana_private_dns_zone       = true
+    grafana_private_dns_zone_vnet_ids = [
+      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Network-RG/providers/Microsoft.Network/virtualNetworks/App-Vnet",
+      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/hub-rg/providers/Microsoft.Network/virtualNetworks/hub-vnet"
+    ]
+    monitor_private_link_scope_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.Insights/privateLinkScopes/platform-ampls"
+  }
+  override_resource {
+    target          = azurerm_private_dns_zone.grafana[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com"
+    }
+  }
+  assert {
+    condition = (
+      azurerm_dashboard_grafana.monitoring.public_network_access_enabled == false &&
+      length(azurerm_private_endpoint.grafana) == 1 &&
+      azurerm_private_endpoint.grafana[0].location == "eastus2" &&
+      azurerm_private_endpoint.grafana[0].subnet_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet" &&
+      one(one(azurerm_private_endpoint.grafana[0].private_service_connection).subresource_names) == "grafana" &&
+      length(azurerm_private_endpoint.grafana[0].private_dns_zone_group) == 1 &&
+      one(one(azurerm_private_endpoint.grafana[0].private_dns_zone_group).private_dns_zone_ids) == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/monitoring/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com"
+    )
+    error_message = "Private Grafana must disable public network access and create an inbound Private Endpoint with the grafana subresource and DNS zone group."
+  }
+  assert {
+    condition = (
+      length(azurerm_private_dns_zone.grafana) == 1 &&
+      azurerm_private_dns_zone.grafana[0].name == "privatelink.grafana.azure.com" &&
+      length(azurerm_private_dns_zone_virtual_network_link.grafana) == 2
+    )
+    error_message = "Managed Private DNS must create privatelink.grafana.azure.com and deduplicate VNet links case-insensitively."
+  }
+  assert {
+    condition = (
+      length(azurerm_dashboard_grafana_managed_private_endpoint.ampls) == 1 &&
+      azurerm_dashboard_grafana_managed_private_endpoint.ampls[0].name == "ampls-mpe" &&
+      one(azurerm_dashboard_grafana_managed_private_endpoint.ampls[0].group_ids) == "azuremonitor" &&
+      azurerm_dashboard_grafana_managed_private_endpoint.ampls[0].private_link_resource_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.Insights/privateLinkScopes/platform-ampls"
+    )
+    error_message = "AMPLS outbound access must create an ampls-mpe Managed Private Endpoint with group_ids = [\"azuremonitor\"]."
+  }
+}
+
+run "private_grafana_with_existing_dns_zone" {
+  command = plan
+  variables {
+    grafana_private_endpoint_subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+    grafana_private_dns_zone_id        = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/dns-rg/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com"
+  }
+  assert {
+    condition = (
+      length(azurerm_private_endpoint.grafana) == 1 &&
+      azurerm_private_endpoint.grafana[0].location == "eastus" &&
+      length(azurerm_private_dns_zone.grafana) == 0 &&
+      length(azurerm_private_dns_zone_virtual_network_link.grafana) == 0 &&
+      one(one(azurerm_private_endpoint.grafana[0].private_dns_zone_group).private_dns_zone_ids) == "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/dns-rg/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com" &&
+      output.grafana_private_dns_zone_id == "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/dns-rg/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com"
+    )
+    error_message = "An existing Private DNS zone must attach to the Private Endpoint without creating a duplicate DNS zone."
+  }
+}
+
+run "private_grafana_without_dns_zone_group_for_policy_dns" {
+  command = plan
+  variables {
+    grafana_private_endpoint_subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+  }
+  assert {
+    condition = (
+      length(azurerm_private_endpoint.grafana) == 1 &&
+      length(azurerm_private_endpoint.grafana[0].private_dns_zone_group) == 0 &&
+      output.grafana_private_dns_zone_id == null
+    )
+    error_message = "Omitting both DNS zone inputs must leave private_dns_zone_group empty for Azure Policy DNS management."
+  }
+}
+
+run "reject_workspace_reuse_without_existing_id" {
+  command = plan
+  variables {
+    create_monitoring_workspace = false
+  }
+  expect_failures = [var.existing_monitoring_workspace_id]
+}
+
+run "reject_existing_monitoring_workspace_when_creating_workspace" {
+  command = plan
+  variables {
+    create_monitoring_workspace      = true
+    existing_monitoring_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+  }
+  expect_failures = [var.existing_monitoring_workspace_id]
+}
+
+run "reject_telemetry_publishers_when_reusing_workspace" {
+  command = plan
+  variables {
+    create_monitoring_workspace      = false
+    existing_monitoring_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/platform-logs"
+    telemetry_publisher_principals = {
+      agent = {
+        principal_id = "00000000-0000-0000-0000-000000000003"
+      }
+    }
+  }
+  expect_failures = [var.telemetry_publisher_principals]
+}
+
+run "reject_private_grafana_without_subnet" {
+  command = plan
+  variables {
+    grafana_public_network_access_enabled = false
+  }
+  expect_failures = [var.grafana_public_network_access_enabled]
+}
+
+run "reject_private_endpoint_subnet_in_other_subscription" {
+  command = plan
+  variables {
+    grafana_private_endpoint_subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+  }
+  expect_failures = [var.grafana_private_endpoint_subnet_id]
+}
+
+run "reject_both_existing_and_managed_grafana_dns_zone" {
+  command = plan
+  variables {
+    grafana_private_endpoint_subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+    create_grafana_private_dns_zone    = true
+    grafana_private_dns_zone_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/dns-rg/providers/Microsoft.Network/privateDnsZones/privatelink.grafana.azure.com"
+  }
+  expect_failures = [var.grafana_private_dns_zone_id]
+}
+
+run "reject_dns_vnet_links_without_managed_dns_zone" {
+  command = plan
+  variables {
+    grafana_private_endpoint_subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+    grafana_private_dns_zone_vnet_ids = [
+      "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/hub-rg/providers/Microsoft.Network/virtualNetworks/hub-vnet"
+    ]
+  }
+  expect_failures = [var.grafana_private_dns_zone_vnet_ids]
+}
+
+run "reject_invalid_grafana_dns_zone_name" {
+  command = plan
+  variables {
+    grafana_private_endpoint_subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/app-vnet/subnets/pe-subnet"
+    grafana_private_dns_zone_id        = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/dns-rg/providers/Microsoft.Network/privateDnsZones/privatelink.monitor.azure.com"
+  }
+  expect_failures = [var.grafana_private_dns_zone_id]
+}
+
+run "reject_invalid_ampls_resource_id" {
+  command = plan
+  variables {
+    monitor_private_link_scope_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/platform-rg/providers/Microsoft.OperationalInsights/workspaces/not-an-ampls"
+  }
+  expect_failures = [var.monitor_private_link_scope_id]
+}
+

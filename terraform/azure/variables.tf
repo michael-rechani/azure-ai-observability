@@ -173,6 +173,174 @@ variable "telemetry_publisher_principals" {
     condition     = length(distinct([for principal in values(var.telemetry_publisher_principals) : lower(principal.principal_id)])) == length(var.telemetry_publisher_principals)
     error_message = "Each telemetry publisher principal must be listed only once."
   }
+  validation {
+    condition     = var.create_monitoring_workspace || length(var.telemetry_publisher_principals) == 0
+    error_message = "telemetry_publisher_principals requires create_monitoring_workspace = true because no Application Insights resource is created when reusing an existing workspace."
+  }
+}
+
+variable "create_monitoring_workspace" {
+  description = "Create a new Log Analytics workspace and Application Insights resource. Set to false and supply existing_monitoring_workspace_id to reuse an existing workspace (such as a private landing-zone workspace)."
+  type        = bool
+  default     = true
+}
+
+variable "existing_monitoring_workspace_id" {
+  description = "Existing Log Analytics workspace ARM resource ID used when create_monitoring_workspace is false."
+  type        = string
+  default     = null
+  validation {
+    condition = var.existing_monitoring_workspace_id == null || (
+      can(regex("^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resourceGroups/[^/]+/providers/Microsoft\\.OperationalInsights/workspaces/[^/]+$", var.existing_monitoring_workspace_id)) &&
+      try(
+        !contains([".", ".."], split("/", var.existing_monitoring_workspace_id)[4]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", var.existing_monitoring_workspace_id)[4])) &&
+        !contains([".", ".."], split("/", var.existing_monitoring_workspace_id)[8]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", var.existing_monitoring_workspace_id)[8])),
+        false
+      )
+    )
+    error_message = "existing_monitoring_workspace_id must be a valid Log Analytics workspace ARM resource ID."
+  }
+  validation {
+    condition     = var.create_monitoring_workspace || var.existing_monitoring_workspace_id != null
+    error_message = "existing_monitoring_workspace_id is required when create_monitoring_workspace is false."
+  }
+  validation {
+    condition     = var.existing_monitoring_workspace_id == null || !var.create_monitoring_workspace
+    error_message = "existing_monitoring_workspace_id can only be set when create_monitoring_workspace is false. Use existing_telemetry_workspace_ids for extra workspaces when creating a new monitoring workspace."
+  }
+}
+
+variable "grafana_public_network_access_enabled" {
+  description = "Allow public network access to Azure Managed Grafana. Set to false only with grafana_private_endpoint_subnet_id configured."
+  type        = bool
+  default     = true
+  validation {
+    condition     = var.grafana_public_network_access_enabled || var.grafana_private_endpoint_subnet_id != null
+    error_message = "grafana_private_endpoint_subnet_id is required when grafana_public_network_access_enabled is false."
+  }
+}
+
+variable "grafana_private_endpoint_subnet_id" {
+  description = "Optional subnet ARM resource ID in subscription_id for an inbound Azure Managed Grafana Private Endpoint."
+  type        = string
+  default     = null
+  validation {
+    condition = var.grafana_private_endpoint_subnet_id == null || (
+      can(regex("^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+/subnets/[^/]+$", var.grafana_private_endpoint_subnet_id)) &&
+      try(
+        !contains([".", ".."], split("/", var.grafana_private_endpoint_subnet_id)[4]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", var.grafana_private_endpoint_subnet_id)[4])) &&
+        !contains([".", ".."], split("/", var.grafana_private_endpoint_subnet_id)[8]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", var.grafana_private_endpoint_subnet_id)[8])) &&
+        !contains([".", ".."], split("/", var.grafana_private_endpoint_subnet_id)[10]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", var.grafana_private_endpoint_subnet_id)[10])),
+        false
+      )
+    )
+    error_message = "grafana_private_endpoint_subnet_id must be a valid Azure subnet ARM resource ID."
+  }
+  validation {
+    condition     = var.grafana_private_endpoint_subnet_id == null || try(lower(split("/", var.grafana_private_endpoint_subnet_id)[2]) == lower(var.subscription_id), false)
+    error_message = "grafana_private_endpoint_subnet_id must be in subscription_id."
+  }
+}
+
+variable "grafana_private_endpoint_location" {
+  description = "Optional Azure region for the Grafana Private Endpoint when the target VNet is in a different region from var.location. Defaults to var.location."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.grafana_private_endpoint_location == null || can(regex("^[A-Za-z0-9-]+$", var.grafana_private_endpoint_location))
+    error_message = "grafana_private_endpoint_location must be a valid Azure region name."
+  }
+  validation {
+    condition     = var.grafana_private_endpoint_location == null || var.grafana_private_endpoint_subnet_id != null
+    error_message = "grafana_private_endpoint_location requires grafana_private_endpoint_subnet_id."
+  }
+}
+
+variable "grafana_private_dns_zone_id" {
+  description = "Optional existing privatelink.grafana.azure.com Private DNS zone ARM resource ID to attach to the Grafana Private Endpoint. Mutually exclusive with create_grafana_private_dns_zone."
+  type        = string
+  default     = null
+  validation {
+    condition = var.grafana_private_dns_zone_id == null || (
+      can(regex("(?i)^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resourceGroups/[^/]+/providers/Microsoft\\.Network/privateDnsZones/privatelink\\.grafana\\.azure\\.com$", var.grafana_private_dns_zone_id)) &&
+      try(
+        !contains([".", ".."], split("/", var.grafana_private_dns_zone_id)[4]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", var.grafana_private_dns_zone_id)[4])),
+        false
+      )
+    )
+    error_message = "grafana_private_dns_zone_id must be a valid ARM resource ID for the privatelink.grafana.azure.com Private DNS zone."
+  }
+  validation {
+    condition     = var.grafana_private_dns_zone_id == null || var.grafana_private_endpoint_subnet_id != null
+    error_message = "grafana_private_dns_zone_id requires grafana_private_endpoint_subnet_id."
+  }
+  validation {
+    condition     = var.grafana_private_dns_zone_id == null || !var.create_grafana_private_dns_zone
+    error_message = "Set either grafana_private_dns_zone_id or create_grafana_private_dns_zone, not both."
+  }
+}
+
+variable "create_grafana_private_dns_zone" {
+  description = "Create a privatelink.grafana.azure.com Private DNS zone in the monitoring resource group and link it to the Private Endpoint VNet plus grafana_private_dns_zone_vnet_ids. Mutually exclusive with grafana_private_dns_zone_id."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.create_grafana_private_dns_zone || var.grafana_private_endpoint_subnet_id != null
+    error_message = "create_grafana_private_dns_zone requires grafana_private_endpoint_subnet_id."
+  }
+}
+
+variable "grafana_private_dns_zone_vnet_ids" {
+  description = "Additional virtual network ARM resource IDs to link when create_grafana_private_dns_zone is true. The Private Endpoint VNet is linked automatically."
+  type        = set(string)
+  default     = []
+  validation {
+    condition = alltrue([
+      for id in var.grafana_private_dns_zone_vnet_ids :
+      can(regex("^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+$", id)) &&
+      try(
+        !contains([".", ".."], split("/", id)[4]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", id)[4])) &&
+        !contains([".", ".."], split("/", id)[8]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", id)[8])),
+        false
+      )
+    ])
+    error_message = "grafana_private_dns_zone_vnet_ids must contain valid Azure virtual network ARM resource IDs."
+  }
+  validation {
+    condition     = length(var.grafana_private_dns_zone_vnet_ids) == 0 || var.create_grafana_private_dns_zone
+    error_message = "grafana_private_dns_zone_vnet_ids requires create_grafana_private_dns_zone = true."
+  }
+  validation {
+    condition     = length(distinct([for id in var.grafana_private_dns_zone_vnet_ids : lower(id)])) == length(var.grafana_private_dns_zone_vnet_ids)
+    error_message = "Each virtual network in grafana_private_dns_zone_vnet_ids must be listed only once."
+  }
+}
+
+variable "monitor_private_link_scope_id" {
+  description = "Optional Azure Monitor Private Link Scope (AMPLS) ARM resource ID for an outbound Managed Private Endpoint from Azure Managed Grafana. Approve the pending connection on the AMPLS and refresh Grafana Managed Private Endpoints after deployment."
+  type        = string
+  default     = null
+  validation {
+    condition = var.monitor_private_link_scope_id == null || (
+      can(regex("^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resourceGroups/[^/]+/providers/Microsoft\\.Insights/privateLinkScopes/[^/]+$", var.monitor_private_link_scope_id)) &&
+      try(
+        !contains([".", ".."], split("/", var.monitor_private_link_scope_id)[4]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", var.monitor_private_link_scope_id)[4])) &&
+        !contains([".", ".."], split("/", var.monitor_private_link_scope_id)[8]) &&
+        !can(regex("[\\\\%?#\\x00-\\x1f\\x7f]", split("/", var.monitor_private_link_scope_id)[8])),
+        false
+      )
+    )
+    error_message = "monitor_private_link_scope_id must be a valid Azure Monitor Private Link Scope (Microsoft.Insights/privateLinkScopes) ARM resource ID."
+  }
 }
 
 variable "enable_ptu_alerts" {
