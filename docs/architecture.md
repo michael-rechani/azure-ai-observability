@@ -37,7 +37,7 @@ No custom exporter is needed for PTU utilization. In particular, **utilization V
 | Billing, reservations, budgets | Optional account-scope budget and, opt-in, a direct cost query dashboard; invoice and reservation reporting remain separate |
 | Multi-project attribution | Retain project/resource identity attributes and add filters or separate workspaces |
 
-Do not treat missing spans, missing metric definitions, or missing evaluation events as zero errors. The observed-instrumentation panel distinguishes generic application spans from recognized agent spans, but does not calculate a coverage percentage. An entirely silent workspace still needs an independent telemetry-heartbeat alert.
+Do not treat missing spans, missing metric definitions, or missing evaluation events as zero errors. The observed-instrumentation panel distinguishes generic application spans from recognized agent spans, but does not calculate a coverage percentage. The workspace-wide freshness panel shows latest retained timestamps and ages for application spans, recognized GenAI spans, agent runs, model child spans and tool calls. It uses a fixed seven-day lookback and a configurable threshold (60 minutes by default), and does not alert. An entirely silent workspace still needs an independent telemetry-heartbeat alert where traffic is expected.
 
 ## Metric interpretation
 

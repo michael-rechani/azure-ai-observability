@@ -21,6 +21,8 @@ Use properly nested spans to preserve the trace/OperationId and parent IDs. Mark
 
 The queries use `ItemCount` for sampled request totals. Trace percentile calculations reflect retained spans, not guaranteed population percentiles. Tail sampling, ingestion caps, missing spans, and duplicate instrumentation can change results. The sample uses 100% sampling for demonstration; configure sampling for your production workload.
 
+The workspace-wide [telemetry freshness panel](setup.md#reading-the-dashboards) reports the latest retained timestamp and unweighted span count over seven days for application spans, recognized GenAI spans, agent runs, model child spans and tool calls. It does not filter by agent, because child spans may omit `gen_ai.agent.name`. A prompt-agent `invoke_agent` span can carry model usage without a child model span; that is not evidence that the model failed. Freshness is an observation about ingestion and instrumentation, not workload health or an alert.
+
 ## Optional attribution
 
 Preserve `gen_ai.agent.id`, the actual deployment name, a project identifier such as `obs.project.name`, application role, and environment on spans. Troubleshooting reads explicit deployment names from `gen_ai.deployment.name` (or `azure.ai.deployment.name` if your SDK uses that key); it never treats the response model as the deployment name. For a Foundry prompt agent, a model can be present on `invoke_agent` without a separate model call. Do not use prompt contents or customer identifiers as attribute labels. The starter groups by agent/model/tool, not project; add explicit project/resource filters before sharing a workspace across unrelated teams.

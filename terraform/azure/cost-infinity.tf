@@ -63,6 +63,7 @@ resource "azapi_update_resource" "grafana_infinity_plugin" {
   count       = var.enable_cost_infinity ? 1 : 0
   type        = "Microsoft.Dashboard/grafana@2025-08-01"
   resource_id = azurerm_dashboard_grafana.monitoring.id
+  depends_on  = [azapi_update_resource.grafana_hardening]
   body = {
     properties = {
       grafanaPlugins = {

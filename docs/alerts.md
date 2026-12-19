@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | PTU utilization | Average utilization V2 >= 85% over five minutes, evaluated every minute | Each configured deployment dimension |
 | PTU throttling | Total requests with StatusCode `429` > 0 over five minutes, evaluated every minute | Each configured deployment dimension |
-| Agent failure rate | Optional; more than configured threshold after minimum run count, evaluated every five minutes | Agent name in `AppRequests` or `AppDependencies` (configured telemetry workspace) |
+| Agent failure rate | Optional; more than configured threshold after minimum known-outcome run count, evaluated every five minutes | Agent name in `AppRequests` or `AppDependencies` (configured telemetry workspace) |
 | Agent p95 latency | Optional; retained-span p95 above configured milliseconds, evaluated every five minutes | Agent name in `AppRequests` or `AppDependencies` (configured telemetry workspace) |
 | Agent heartbeat | Optional; fewer than expected runs in 15 minutes, evaluated every five minutes | Configured telemetry workspace (monitoring workspace by default) |
 
@@ -44,6 +44,8 @@ This repository never resizes or deletes deployments. Reducing deployment capaci
 ## Foundry alerts to configure after instrumentation
 
 Agent log alerts are disabled by default. To enable them, set `enable_agent_alerts = true` in Terraform or `enableAgentAlerts = true` in Bicep only after confirming the logged operation name, agent property, run success semantics, sampling behavior, and expected traffic in your workspace. Failure-rate minimum counts and latency thresholds are configurable. The heartbeat rule is appropriate only where traffic is guaranteed; otherwise silence may be normal. Ingestion caps, sampling, and pipeline delays can make it fire even when the agent is healthy.
+
+The failure-rate alert and dashboard both exclude `invoke_agent` spans with unknown `Success`. The minimum count applies only to runs with a known outcome, and `ItemCount` still weights retained runs. An absent or unknown outcome is not a success or evidence of a healthy agent; use the separate [telemetry freshness panel](setup.md#reading-the-dashboards) to inspect recency.
 
 The KQL rules read both `AppRequests` and `AppDependencies` and match spans with `Properties["gen_ai.operation.name"] == "invoke_agent"` and an optional `Properties["gen_ai.agent.name"]`. Both tables are needed: the Azure AI Projects SDK records an agent invocation as a **client** span, which Application Insights stores in `AppDependencies`, whereas a service that hosts the agent records it as a server span in `AppRequests`. The earlier `AppRequests`-only rules never saw SDK-originated runs, so the heartbeat fired even while the agent was running. Validate the schema and the behavior of your instrumentation before enabling notifications (see [agent telemetry](telemetry.md)). Their query periods are explicit rather than Grafana macros. These examples do not cover every Foundry telemetry/exporter format.
 

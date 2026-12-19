@@ -77,6 +77,7 @@ param ptuUtilizationThreshold int = 85
 @description('Enable agent alerts only after verifying the telemetry schema and expected traffic.')
 param enableAgentAlerts bool = false
 
+@description('Minimum sampled agent runs with a known outcome in ten minutes before calculating a failure rate.')
 @minValue(1)
 param agentMinimumRunsForFailureRate int = 20
 
@@ -195,7 +196,7 @@ var costAccountGroups = union(costAccountGroupTargets, [])
 var agentAlertRules = [
   {
     name: 'failure-rate'
-    description: 'Agent failure rate exceeded its threshold after the minimum run count was observed.'
+    description: 'Agent failure rate exceeded its threshold after the minimum known-outcome run count was observed.'
     query: replace(loadTextContent('../queries/alerts/agent-failure-rate.kql'), '\${minimum_agent_runs}', string(agentMinimumRunsForFailureRate))
     measure: 'FailureRatePercent'
     operator: 'GreaterThan'

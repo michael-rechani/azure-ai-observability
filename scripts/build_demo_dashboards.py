@@ -111,6 +111,15 @@ AGENT_DATA[10] = (
     "2026-04-01T11:53:00Z,4bf92f3577b34da6a3ce929d0e0e4736,research-agent,Failed,503,2420,"
     "gpt-4o-mini,gpt-4o-mini-prod,0/1,web_search,1/1,HTTP: search.contoso.com,1/1\n"
 )
+# Synthetic ages are relative to 2026-04-01T12:05:00Z, not to the viewer's clock.
+AGENT_DATA[11] = (
+    "Signal,Status,LastObserved,AgeMinutes,RetainedSpans,FreshnessMinutes\n"
+    "All application spans,Recent,2026-04-01T12:04:00Z,1,1500,60\n"
+    "Recognized GenAI spans,Recent,2026-04-01T12:00:00Z,5,1250,60\n"
+    "Agent runs,Recent,2026-04-01T12:00:00Z,5,1100,60\n"
+    "Model calls (child spans),Stale,2026-04-01T10:05:00Z,120,60,60\n"
+    "Tool calls,No data in 7d,,,,60\n"
+)
 
 BUSINESS_DATA = {
     1: AGENT_DATA[2][:1],

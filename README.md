@@ -98,7 +98,7 @@ Disabling a Bicep feature does not necessarily delete previously deployed resour
 | Area | Included | Prerequisite / boundary |
 | --- | --- | --- |
 | Foundry estate | Accounts, projects and ML workspaces | Resource Graph visibility |
-| Foundry agents | Runs, failures, latency, tools, tokens and traces; recent failed runs and trace-level model/tool/dependency diagnostics | Instrumented telemetry; agent filter covers run charts, summary and recent failures; trace focus overrides it |
+| Foundry agents | Runs, failures, latency, tools, tokens and traces; recent failed runs, trace-level model/tool/dependency diagnostics, and workspace telemetry freshness | Instrumented telemetry; agent filter covers run charts, summary and recent failures; trace focus overrides it; freshness is workspace-wide |
 | Foundry model usage | Requests and tokens | OpenAI metrics, not all providers |
 | Estimated token cost | Tokens × maintained list prices | Estimate only; excludes PTU, batch and negotiated pricing |
 | Billed cost | Opt-in Infinity dashboard | Shared identity and secret; see security defaults |
@@ -132,6 +132,7 @@ tests/       Dashboard and deployment checks
 ## Security and cost defaults
 
 - Grafana uses a managed identity and scoped read roles, without model management permissions.
+- Both deployment paths disable public Grafana snapshots, viewer editing, editor administration and creator administration; Terraform applies these settings through AzAPI.
 - Application Insights local authentication is disabled; senders need Entra authentication and the **Monitoring Metrics Publisher** role.
 - Endpoints are public with Entra authorization by default; opt-in Private Endpoint, AMPLS Managed Private Endpoint, and existing-workspace reuse support are documented in [private networking](docs/private-networking.md) (not yet verified live).
 - Log retention defaults to 30 days and ingestion to 1 GB per day; the cap can cause gaps and is not a spending limit.

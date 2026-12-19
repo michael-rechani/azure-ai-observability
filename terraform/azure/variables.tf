@@ -387,7 +387,7 @@ variable "agent_alerts_workspace_resource_id" {
 }
 
 variable "agent_minimum_runs_for_failure_rate" {
-  description = "Minimum sampled agent runs in ten minutes before calculating a failure rate."
+  description = "Minimum sampled agent runs with a known outcome in ten minutes before calculating a failure rate."
   type        = number
   default     = 20
   validation {

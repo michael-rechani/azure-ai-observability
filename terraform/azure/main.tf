@@ -84,6 +84,28 @@ resource "azurerm_dashboard_grafana" "monitoring" {
   }
 }
 
+# azurerm does not expose these Grafana workspace hardening properties.
+resource "azapi_update_resource" "grafana_hardening" {
+  type        = "Microsoft.Dashboard/grafana@2025-08-01"
+  resource_id = azurerm_dashboard_grafana.monitoring.id
+  body = {
+    properties = {
+      creatorCanAdmin = "Disabled"
+      grafanaConfigurations = {
+        snapshots = { externalEnabled = false }
+        users = {
+          viewersCanEdit  = false
+          editorsCanAdmin = false
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    replace_triggered_by = [azurerm_dashboard_grafana.monitoring]
+  }
+}
+
 resource "azurerm_role_assignment" "grafana_admin" {
   scope                = azurerm_dashboard_grafana.monitoring.id
   role_definition_name = "Grafana Admin"
@@ -235,7 +257,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "agent_failure_rate" {
   name                    = "${local.agent_alert_suffix}-failure-rate"
   resource_group_name     = local.resource_group_name
   location                = var.location
-  description             = "Agent failure rate exceeded its threshold after the minimum run count was observed."
+  description             = "Agent failure rate exceeded its threshold after the minimum known-outcome run count was observed."
   enabled                 = true
   evaluation_frequency    = "PT5M"
   window_duration         = "PT10M"
