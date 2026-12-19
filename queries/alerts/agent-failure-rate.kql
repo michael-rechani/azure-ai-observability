@@ -1,10 +1,11 @@
 union AppRequests, AppDependencies
 | where TimeGenerated > ago(10m)
 | where tostring(Properties["gen_ai.operation.name"]) == "invoke_agent"
+| where isnotnull(Success)
 | extend Agent = iff(isempty(tostring(Properties["gen_ai.agent.name"])),
     "unnamed", tostring(Properties["gen_ai.agent.name"]))
-| summarize ObservedRuns = sum(ItemCount),
+| summarize KnownOutcomeRuns = sum(ItemCount),
     FailedRuns = sumif(ItemCount, Success == false) by Agent
-| where ObservedRuns >= ${minimum_agent_runs}
-| extend FailureRatePercent = 100.0 * todouble(FailedRuns) / todouble(ObservedRuns)
+| where KnownOutcomeRuns >= ${minimum_agent_runs}
+| extend FailureRatePercent = 100.0 * todouble(FailedRuns) / todouble(KnownOutcomeRuns)
 | project Agent, FailureRatePercent

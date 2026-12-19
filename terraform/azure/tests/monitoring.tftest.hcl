@@ -308,6 +308,21 @@ run "business_users_can_view_grafana" {
   }
 }
 
+run "grafana_hardening_matches_bicep" {
+  command = plan
+  assert {
+    condition = (
+      azapi_update_resource.grafana_hardening.type == "Microsoft.Dashboard/grafana@2025-08-01" &&
+      azapi_update_resource.grafana_hardening.resource_id == azurerm_dashboard_grafana.monitoring.id &&
+      azapi_update_resource.grafana_hardening.body.properties.creatorCanAdmin == "Disabled" &&
+      azapi_update_resource.grafana_hardening.body.properties.grafanaConfigurations.snapshots.externalEnabled == false &&
+      azapi_update_resource.grafana_hardening.body.properties.grafanaConfigurations.users.viewersCanEdit == false &&
+      azapi_update_resource.grafana_hardening.body.properties.grafanaConfigurations.users.editorsCanAdmin == false
+    )
+    error_message = "Terraform must apply the same Grafana creator, snapshot and user hardening as Bicep."
+  }
+}
+
 run "reject_duplicate_grafana_viewers" {
   command = plan
   variables {

@@ -22,6 +22,14 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
+  - package-ecosystem: npm
+    directory: /tests/kusto
+    schedule:
+      interval: monthly
+    groups:
+      kusto:
+        patterns: ["*"]
+
   - package-ecosystem: terraform
     directories:
       - /terraform/azure

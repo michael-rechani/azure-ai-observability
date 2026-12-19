@@ -58,6 +58,17 @@ def textbox(name, value, label=None, description=None):
     return variable
 
 
+def freshness_variable():
+    values = ("15", "30", "60", "120", "240", "1440")
+    return {
+        "name": "telemetryFreshnessMinutes", "label": "Telemetry freshness (minutes)",
+        "type": "custom", "query": ",".join(values),
+        "current": {"text": "60", "value": "60"}, "hide": 0, "multi": False, "includeAll": False,
+        "options": [{"selected": value == "60", "text": value, "value": value} for value in values],
+        "description": "Workspace-wide freshness threshold. The default is 60 minutes; the lookback is always 7 days.",
+    }
+
+
 def panel(number, title, target, unit="short", kind="timeseries", description=""):
     defaults = {"unit": unit, "noValue": "No data"}
     if kind == "timeseries":
@@ -417,6 +428,42 @@ def agent_troubleshooting_panel():
     return item
 
 
+def telemetry_freshness_panel(number, position):
+    target = logs("telemetry-freshness.kql", table=True)
+    target["azureLogAnalytics"]["dashboardTime"] = False
+    item = panel(
+        number, "Telemetry freshness (all agents) - 7-day lookback",
+        target, kind="table",
+        description=(
+            "Not filtered by the agent variable. Workspace-wide and independent of the dashboard time range. Shows the latest "
+            "retained timestamp and age per signal, using a 7-day lookback. Recent means at or under the "
+            "selected threshold (60 minutes by default); Stale means older; No data in 7d means no retained "
+            "spans, not zero failures or proof of a healthy agent. Model calls are distinct child "
+            "chat/text_completion spans; prompt-agent runs can report usage without a child. An idle or "
+            "sampled-out workload can appear stale. This panel does not alert."
+        ),
+    )
+    item["gridPos"] = position
+    item["fieldConfig"]["defaults"]["noValue"] = "No data"
+    for field, label, width in (
+        ("Signal", "Signal", 235), ("Status", "Status", 135), ("LastObserved", "Last observed (UTC)", 190),
+        ("AgeMinutes", "Age (min)", 100), ("RetainedSpans", "Retained spans (7d)", 145),
+        ("FreshnessMinutes", "Threshold (min)", 115),
+    ):
+        properties = {"displayName": label, "custom.width": width}
+        if field == "LastObserved":
+            properties["unit"] = "dateTimeAsIso"
+        if field == "Status":
+            properties["mappings"] = [{"type": "value", "options": {
+                "Recent": {"text": "Recent", "color": "green", "index": 0},
+                "Stale": {"text": "Stale", "color": "orange", "index": 1},
+                "No data in 7d": {"text": "No data in 7d", "color": "text", "index": 2},
+            }}]
+            properties["custom.cellOptions"] = {"type": "color-text"}
+        override(item, f"/^{field}$/", properties)
+    return item
+
+
 def ptu_summary_panels(first_number, positions, variable_prefix=""):
     deployment = "$ptuDeployment" if variable_prefix else "$deployment"
     peak = stat_panel(
@@ -597,6 +644,7 @@ def build(config):
             "Optional. Enter an OperationId to inspect all matching agent invocations and related spans in the "
             "selected time range; * shows recent failed agent invocations for the selected agent.",
         ),
+        freshness_variable(),
     ], [
         panel(i, title, logs(filename, table), unit, "table" if table else "timeseries",
               "Requires the documented telemetry contract. No data is not evidence of health. Latency percentiles reflect retained spans.")
@@ -686,11 +734,12 @@ def build(config):
     add_summary_row(agents["panels"], [
         agent_summary_panel(9, {"h": 4, "w": 24, "x": 0, "y": 0}),
         agent_troubleshooting_panel(),
+        telemetry_freshness_panel(11, {"h": 7, "w": 24, "x": 0, "y": 13}),
     ])
     foundry_variables = [subscription, workspace] + [
         textbox(name, config["foundry"][key])
         for name, key in (("resourceGroup", "resourceGroup"), ("account", "account"), ("region", "region"))
-    ] + [textbox("deployment", "*", "OpenAI deployment (or *)")]
+    ] + [textbox("deployment", "*", "OpenAI deployment (or *)"), freshness_variable()]
     foundry = dashboard("foundry-overview", "Foundry - Resource and model overview", foundry_variables, [
         panel(1, "Accessible Foundry / OpenAI / ML resources",
               resource_graph("inventory.kql", "$subscription"), kind="table",
@@ -730,6 +779,7 @@ def build(config):
     ):
         override(foundry["panels"][0], f"/^{field}$/", {"displayName": label, "custom.width": width})
     foundry["panels"].append(token_cost_panel(5))
+    foundry["panels"].append(telemetry_freshness_panel(6, {"h": 7, "w": 24, "x": 0, "y": 26}))
     business_variables = [
         textbox("workspaceResourceId", config["workspaceResourceId"], "Agent telemetry workspace ARM ID"),
         textbox(

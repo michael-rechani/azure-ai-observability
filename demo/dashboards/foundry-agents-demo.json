@@ -60,7 +60,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 13
+        "y": 20
       },
       "fieldConfig": {
         "defaults": {
@@ -197,7 +197,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 13
+        "y": 20
       },
       "fieldConfig": {
         "defaults": {
@@ -292,7 +292,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 21
+        "y": 28
       },
       "fieldConfig": {
         "defaults": {
@@ -419,7 +419,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 21
+        "y": 28
       },
       "fieldConfig": {
         "defaults": {
@@ -529,7 +529,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 29
+        "y": 36
       },
       "fieldConfig": {
         "defaults": {
@@ -700,7 +700,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 29
+        "y": 36
       },
       "fieldConfig": {
         "defaults": {
@@ -760,7 +760,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 37
+        "y": 44
       },
       "fieldConfig": {
         "defaults": {
@@ -922,7 +922,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 37
+        "y": 44
       },
       "fieldConfig": {
         "defaults": {
@@ -1616,6 +1616,175 @@
           }
         ]
       }
+    },
+    {
+      "id": 11,
+      "title": "Telemetry freshness (all agents) - 7-day lookback",
+      "type": "table",
+      "description": "Not filtered by the agent variable. Workspace-wide and independent of the dashboard time range. Shows the latest retained timestamp and age per signal, using a 7-day lookback. Recent means at or under the selected threshold (60 minutes by default); Stale means older; No data in 7d means no retained spans, not zero failures or proof of a healthy agent. Model calls are distinct child chat/text_completion spans; prompt-agent runs can report usage without a child. An idle or sampled-out workload can appear stale. This panel does not alert.",
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "ai-demo-data"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "ai-demo-data"
+          },
+          "refId": "A",
+          "scenarioId": "csv_content",
+          "csvContent": "Signal,Status,LastObserved,AgeMinutes,RetainedSpans,FreshnessMinutes\nAll application spans,Recent,2026-04-01T12:04:00Z,1,1500,60\nRecognized GenAI spans,Recent,2026-04-01T12:00:00Z,5,1250,60\nAgent runs,Recent,2026-04-01T12:00:00Z,5,1100,60\nModel calls (child spans),Stale,2026-04-01T10:05:00Z,120,60,60\nTool calls,No data in 7d,,,,60\n"
+        }
+      ],
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Signal$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Signal"
+              },
+              {
+                "id": "custom.width",
+                "value": 235
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Status$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Status"
+              },
+              {
+                "id": "custom.width",
+                "value": 135
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Recent": {
+                        "text": "Recent",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "Stale": {
+                        "text": "Stale",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "No data in 7d": {
+                        "text": "No data in 7d",
+                        "color": "text",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^LastObserved$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Last observed (UTC)"
+              },
+              {
+                "id": "custom.width",
+                "value": 190
+              },
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^AgeMinutes$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Age (min)"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^RetainedSpans$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Retained spans (7d)"
+              },
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^FreshnessMinutes$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Threshold (min)"
+              },
+              {
+                "id": "custom.width",
+                "value": 115
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
     }
   ],
   "templating": {
@@ -1654,6 +1823,52 @@
         },
         "hide": 0,
         "description": "Optional. Enter an OperationId to inspect all matching agent invocations and related spans in the selected time range; * shows recent failed agent invocations for the selected agent."
+      },
+      {
+        "name": "telemetryFreshnessMinutes",
+        "label": "Telemetry freshness (minutes)",
+        "type": "custom",
+        "query": "15,30,60,120,240,1440",
+        "current": {
+          "text": "60",
+          "value": "60"
+        },
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "options": [
+          {
+            "selected": false,
+            "text": "15",
+            "value": "15"
+          },
+          {
+            "selected": false,
+            "text": "30",
+            "value": "30"
+          },
+          {
+            "selected": true,
+            "text": "60",
+            "value": "60"
+          },
+          {
+            "selected": false,
+            "text": "120",
+            "value": "120"
+          },
+          {
+            "selected": false,
+            "text": "240",
+            "value": "240"
+          },
+          {
+            "selected": false,
+            "text": "1440",
+            "value": "1440"
+          }
+        ],
+        "description": "Workspace-wide freshness threshold. The default is 60 minutes; the lookback is always 7 days."
       }
     ]
   },

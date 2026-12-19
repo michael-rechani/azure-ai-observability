@@ -812,6 +812,12 @@ class BicepTemplateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         template = json.loads(result.stdout)
         self.assertEqual(template["parameters"]["grafanaMajorVersion"]["defaultValue"], "12")
+        grafana = next(r for r in resources_of(template) if r["type"].lower() == "microsoft.dashboard/grafana")
+        self.assertEqual(grafana["properties"]["creatorCanAdmin"], "Disabled")
+        self.assertEqual(grafana["properties"]["grafanaConfigurations"], {
+            "snapshots": {"externalEnabled": False},
+            "users": {"viewersCanEdit": False, "editorsCanAdmin": False},
+        })
         for removed in ("costQueryScope", "costLookbackDays", "enableCostPipeline",
                         "costCollectorMode", "costGithubOidcSubject", "enableCostExport"):
             self.assertNotIn(removed, template["parameters"])

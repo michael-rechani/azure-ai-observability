@@ -72,9 +72,10 @@ run "business_overview_is_opt_in" {
   assert {
     condition = (
       { for v in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).templating.list : v.name => v.current.value } == {
-        workspaceResourceId = var.dashboard_defaults.monitoring_workspace_resource_id
-        agent               = "*"
-        traceId             = "*"
+        workspaceResourceId       = var.dashboard_defaults.monitoring_workspace_resource_id
+        agent                     = "*"
+        traceId                   = "*"
+        telemetryFreshnessMinutes = "60"
       }
     )
     error_message = "Agent dashboards should use the monitoring workspace unless a separate telemetry workspace is configured, show every agent and default to recent failures."
@@ -111,12 +112,13 @@ run "dashboard_defaults_target_real_resources" {
   assert {
     condition = (
       { for v in jsondecode(grafana_dashboard.monitoring["foundry_overview"].config_json).templating.list : v.name => v.current.value } == {
-        subscription        = var.subscription_id
-        workspaceResourceId = var.dashboard_defaults.telemetry_workspace_resource_id
-        resourceGroup       = "foundry-rg"
-        account             = "foundry-prod"
-        region              = "eastus2"
-        deployment          = "*"
+        subscription              = var.subscription_id
+        workspaceResourceId       = var.dashboard_defaults.telemetry_workspace_resource_id
+        resourceGroup             = "foundry-rg"
+        account                   = "foundry-prod"
+        region                    = "eastus2"
+        deployment                = "*"
+        telemetryFreshnessMinutes = "60"
       }
     )
     error_message = "The Foundry dashboard must receive the selected Foundry account and telemetry workspace."
@@ -136,9 +138,10 @@ run "dashboard_defaults_target_real_resources" {
   assert {
     condition = (
       { for v in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).templating.list : v.name => v.current.value } == {
-        workspaceResourceId = var.dashboard_defaults.telemetry_workspace_resource_id
-        agent               = "*"
-        traceId             = "*"
+        workspaceResourceId       = var.dashboard_defaults.telemetry_workspace_resource_id
+        agent                     = "*"
+        traceId                   = "*"
+        telemetryFreshnessMinutes = "60"
       } &&
       { for v in jsondecode(grafana_dashboard.monitoring["business_overview"].config_json).templating.list : v.name => v.current.value } == {
         workspaceResourceId = var.dashboard_defaults.telemetry_workspace_resource_id
@@ -161,9 +164,17 @@ run "dashboard_defaults_target_real_resources" {
       for dashboard in values(grafana_dashboard.monitoring) : [
         for variable in jsondecode(dashboard.config_json).templating.list :
         variable.query == variable.current.value && variable.current.text == variable.current.value
+        if variable.type == "textbox"
       ]
     ]))
     error_message = "Every textbox query, displayed value, and selected value must agree."
+  }
+  assert {
+    condition = (
+      one([for v in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).templating.list : v
+      if v.name == "telemetryFreshnessMinutes"]).query == "15,30,60,120,240,1440"
+    )
+    error_message = "The freshness control must preserve its options independently of configured textbox defaults."
   }
 }
 

@@ -131,8 +131,12 @@ class DashboardTests(unittest.TestCase):
                 if target.get("queryType") == "Azure Log Analytics":
                     query = target["azureLogAnalytics"]
                     self.assertEqual(query["resources"], ["$workspaceResourceId"])
-                    self.assertIn("$__timeFilter(TimeGenerated)", query["query"])
-                    self.assertTrue(query["dashboardTime"])
+                    if panel["title"].startswith("Telemetry freshness"):
+                        self.assertIn("TimeGenerated between (asOf - 7d .. asOf)", query["query"])
+                        self.assertFalse(query["dashboardTime"])
+                    else:
+                        self.assertIn("$__timeFilter(TimeGenerated)", query["query"])
+                        self.assertTrue(query["dashboardTime"])
 
     def test_removed_function_collector_leaves_no_dashboard_or_query_behind(self):
         self.assertNotIn("azure-ai-costs.json", self.dashboards)
@@ -504,8 +508,53 @@ class DashboardTests(unittest.TestCase):
                 self.assertNotIn("$__timeFilter", query)
         self.assertIn("${minimum_agent_runs}", failure)
         self.assertIn("FailureRatePercent", failure)
+        self.assertIn("| where isnotnull(Success)", failure)
+        self.assertIn("KnownOutcomeRuns = sum(ItemCount)", failure)
+        self.assertIn("KnownOutcomeRuns >= ${minimum_agent_runs}", failure)
+        self.assertIn("todouble(KnownOutcomeRuns)", failure)
+        self.assertNotIn("ObservedRuns", failure)
         self.assertIn("P95Ms", latency)
         self.assertIn("ObservedRuns", heartbeat)
+
+    def test_telemetry_freshness_is_workspace_wide_and_distinct_from_failures(self):
+        query = (ROOT / "queries" / "telemetry-freshness.kql").read_text()
+        self.assertIn('url_decode("${telemetryFreshnessMinutes:percentencode}")', query)
+        self.assertIn('case(selectedMinutes in ("15", "30", "60", "120", "240", "1440"), toint(selectedMinutes), 60)', query)
+        self.assertIn("let asOf = now()", query)
+        self.assertIn("TimeGenerated between (asOf - 7d .. asOf)", query)
+        self.assertNotIn("$__timeFilter", query)
+        self.assertNotIn("${agent:", query)
+        self.assertNotIn("Success", query)
+        self.assertIn('Operation == "invoke_agent"', query)
+        self.assertIn('Operation in ("chat", "text_completion")', query)
+        self.assertIn('Operation == "execute_tool"', query)
+        self.assertIn('isnotempty(Operation)', query)
+        self.assertIn("mv-expand Signal = Signals to typeof(string)", query)
+        self.assertIn("ceiling((asOf - LastObserved) / 1m)", query)
+        self.assertIn("LastObserved = max(TimeGenerated), RetainedSpans = count()", query)
+        self.assertIn("join kind=leftouter observations on Signal", query)
+        self.assertIn("AgeMinutes > freshnessMinutes", query)
+        self.assertIn('isnull(LastObserved), "No data in 7d"', query)
+        self.assertIn('iff(isnotnull(LastObserved), RetainedSpans, long(null))', query)
+        for name, panel_id in (("foundry-agents.json", 11), ("foundry-overview.json", 6)):
+            dashboard = self.dashboards[name]
+            panel = next(p for p in dashboard["panels"] if p["id"] == panel_id)
+            with self.subTest(dashboard=name):
+                self.assertIn("(all agents)", panel["title"])
+                target = panel["targets"][0]["azureLogAnalytics"]
+                self.assertEqual(target["query"], query)
+                self.assertFalse(target["dashboardTime"])
+                self.assertEqual(dashboard["time"], {"from": "now-6h", "to": "now"})
+                variable = next(v for v in dashboard["templating"]["list"] if v["name"] == "telemetryFreshnessMinutes")
+                self.assertEqual(variable["current"]["value"], "60")
+                self.assertEqual([item["value"] for item in variable["options"]], ["15", "30", "60", "120", "240", "1440"])
+                fields = {entry["matcher"]["options"]: {p["id"]: p["value"] for p in entry["properties"]}
+                          for entry in panel["fieldConfig"]["overrides"]}
+                statuses = fields["/^Status$/"]["mappings"][0]["options"]
+                self.assertEqual({k: v["color"] for k, v in statuses.items()},
+                                 {"Recent": "green", "Stale": "orange", "No data in 7d": "text"})
+                self.assertEqual(fields["/^LastObserved$/"]["unit"], "dateTimeAsIso")
+                self.assertIn("does not alert", panel["description"])
 
     def test_dependency_query_is_scoped_and_aggregated(self):
         query = (ROOT / "queries" / "agent-dependencies.kql").read_text()
@@ -563,7 +612,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(panel["gridPos"], {"h": 9, "w": 24, "x": 0, "y": 4})
         self.assertEqual(next(p for p in dashboard["panels"] if p["id"] == 9)["gridPos"],
                          {"h": 4, "w": 24, "x": 0, "y": 0})
-        self.assertEqual({p["gridPos"]["y"] for p in dashboard["panels"] if p["id"] in (1, 2)}, {13})
+        self.assertEqual({p["gridPos"]["y"] for p in dashboard["panels"] if p["id"] in (1, 2)}, {20})
         self.assertEqual(panel["targets"][0]["azureLogAnalytics"]["resultFormat"], "table")
         self.assertEqual(panel["targets"][0]["azureLogAnalytics"]["resources"], ["$workspaceResourceId"])
         self.assertEqual(query.count("$__timeFilter(TimeGenerated)"), 1)

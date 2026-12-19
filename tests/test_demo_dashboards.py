@@ -112,6 +112,19 @@ class DemoDashboardTests(unittest.TestCase):
         self.assertIn("var-traceId=${__value.raw:percentencode}", focus["url"])
         self.assertIn("${__url_time_range}", focus["url"])
 
+    def test_freshness_demo_distinguishes_recent_stale_and_unobserved(self):
+        rows = list(csv.DictReader(io.StringIO(demo_builder.AGENT_DATA[11])))
+        self.assertEqual([row["Signal"] for row in rows], [
+            "All application spans", "Recognized GenAI spans", "Agent runs",
+            "Model calls (child spans)", "Tool calls",
+        ])
+        self.assertEqual([row["Status"] for row in rows],
+                         ["Recent", "Recent", "Recent", "Stale", "No data in 7d"])
+        self.assertEqual(rows[-2]["AgeMinutes"], "120")
+        self.assertEqual(rows[-1]["LastObserved"], "")
+        self.assertEqual(rows[-1]["RetainedSpans"], "")
+        self.assertEqual(rows[-1]["FreshnessMinutes"], "60")
+
     def test_simulated_series_are_coherent(self):
         utilization = demo_builder.PTU_DATA
         self.assertTrue(all(avg <= maximum for avg, maximum in zip(

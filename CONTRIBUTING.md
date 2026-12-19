@@ -10,6 +10,7 @@ The offline checks need no Azure sign-in. You need:
 - PowerShell 7 (`pwsh`), which runs the deployment-script tests.
 - The Azure CLI with Bicep (`az bicep install`).
 - Terraform 1.7 or later. CI uses 1.12.2.
+- Node.js 22 and npm for offline KQL syntax and semantic checks. CI also uses Node.js 22.
 
 ## Run the checks CI runs
 
@@ -18,6 +19,8 @@ python .\scripts\build_dashboards.py
 python .\scripts\build_demo_dashboards.py
 python -m unittest discover -s .\tests -v
 python -m compileall -q scripts examples tests
+npm ci --prefix tests/kusto --ignore-scripts --no-audit --no-fund
+npm --prefix tests/kusto run check
 az bicep build --file .\infra\main.bicep --outfile "$env:TEMP\ai-observability-main.json"
 az bicep build-params --file .\infra\main.example.bicepparam --outfile "$env:TEMP\ai-observability-params.json"
 terraform fmt -check -recursive terraform
@@ -28,7 +31,7 @@ foreach ($stage in 'azure', 'grafana') {
 }
 ```
 
-None of these deploy anything, and they do not replace checking against real Azure resources. The [acceptance checklist](docs/setup.md#acceptance-checklist) covers that.
+None of these deploy anything, and they do not replace checking against real Azure resources. The KQL check uses Microsoft's pinned parser and representative workspace/Resource Graph schemas; it does not execute the queries against Azure. The [acceptance checklist](docs/setup.md#acceptance-checklist) covers live checks.
 
 ## Where changes go
 
