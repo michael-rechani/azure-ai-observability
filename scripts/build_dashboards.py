@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+from urllib.parse import quote
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -340,6 +341,82 @@ def agent_summary_panel(number, position):
     return item
 
 
+def trace_logs_link():
+    query = (
+        "AppRequests | where OperationId =~ '${__value.raw}' "
+        "| union (AppDependencies | where OperationId =~ '${__value.raw}') "
+        "| where TimeGenerated between (unixtime_milliseconds_todatetime(${__from}) .. "
+        "unixtime_milliseconds_todatetime(${__to})) "
+        "| project TimeGenerated, OperationId, ParentId, Name, ResultCode, Success, DurationMs "
+        "| order by TimeGenerated asc"
+    )
+    # Keep Grafana placeholders intact while URL-encoding the static KQL.
+    encoded = "".join(
+        part if part.startswith("${") else quote(part, safe="")
+        for part in re.split(r"(\$\{[^}]+\})", query)
+    )
+    return {
+        "title": "Open this operation in Azure Logs",
+        "url": (
+            "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/"
+            "resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/"
+            f"q/{encoded}/isQueryBase64Compressed/false"
+        ),
+        "targetBlank": True,
+    }
+
+
+def agent_troubleshooting_panel():
+    item = panel(
+        10, "Agent-to-model troubleshooting - recent failures / trace focus",
+        logs("agent-troubleshooting.kql", table=True), kind="table",
+        description=(
+            "Recent failed agent invocations (up to 50), or all agent invocations in a supplied trace ID "
+            "within the selected time range. The trace ID overrides the agent filter. Models, deployments, "
+            "tools and external dependency hosts are correlated by OperationId only; they may include sibling "
+            "agents in a shared trace. This is not a causal attribution. Model calls require child "
+            "chat/text_completion spans; an agent span can "
+            "report a model without a child call. Failure/call counts are known failures / retained spans; "
+            "(?) flags unknown outcomes. Up to 8 distinct values per field. Azure Logs opens the full trace "
+            "within the selected dashboard time range."
+        ),
+    )
+    item["gridPos"] = {"h": 9, "w": 24, "x": 0, "y": 4}
+    item["options"]["sortBy"] = [{"displayName": "Time", "desc": True}]
+    for field, label, width in (
+        ("TimeGenerated", "Time", 145), ("OperationId", "Trace ID", 215), ("Agent", "Agent", 105),
+        ("RunStatus", "Run status", 80), ("RunResult", "Result", 65), ("RunDurationMs", "Run duration", 85),
+        ("Models", "Model(s)", 120), ("Deployments", "Deployment(s)", 120),
+        ("ModelFailures", "Model failures / calls", 105), ("Tools", "Tool(s)", 110),
+        ("ToolFailures", "Tool failures / calls", 105), ("Dependencies", "Dependency host(s)", 150),
+        ("DependencyFailures", "Dependency failures / calls", 125),
+    ):
+        properties = {"displayName": label, "custom.width": width}
+        if field == "RunDurationMs":
+            properties["unit"] = "ms"
+        if field in ("Models", "Deployments", "Tools", "Dependencies"):
+            properties["noValue"] = "not reported"
+        if field in ("ModelFailures", "ToolFailures", "DependencyFailures"):
+            properties["noValue"] = "not observed"
+        if "noValue" in properties:
+            properties["mappings"] = [{"type": "value", "options": {
+                "": {"text": properties["noValue"], "index": 0},
+            }}]
+        override(item, f"/^{field}$/", properties)
+    override(item, "/^OperationId$/", {"links": [
+        trace_logs_link(),
+        {
+            "title": "Focus this trace in the dashboard",
+            "url": (
+                "/d/foundry-agent-operations/_?var-workspaceResourceId=${workspaceResourceId:percentencode}"
+                "&var-agent=${agent:percentencode}&var-traceId=${__value.raw:percentencode}&${__url_time_range}"
+            ),
+            "targetBlank": False,
+        },
+    ]})
+    return item
+
+
 def ptu_summary_panels(first_number, positions, variable_prefix=""):
     deployment = "$ptuDeployment" if variable_prefix else "$deployment"
     peak = stat_panel(
@@ -369,8 +446,8 @@ def ptu_summary_panels(first_number, positions, variable_prefix=""):
 
 
 def add_summary_row(panels, tiles):
-    """Place summary tiles above the existing panels, which move down by the tiles' height."""
-    height = max(tile["gridPos"]["h"] for tile in tiles)
+    """Place leading panels above existing panels, moving them below the leading stack."""
+    height = max(tile["gridPos"]["y"] + tile["gridPos"]["h"] for tile in tiles)
     for item in panels:
         item["gridPos"]["y"] += height
     panels.extend(tiles)
@@ -510,9 +587,15 @@ def build(config):
         workspace,
         textbox(
             "agent", "*", "Agent (run panels only; * for all)",
-            "Filters Agent summary, Agent run latency, and Agent runs per interval and failures. "
-            "Panels marked (all agents) stay workspace-wide because child spans and custom events do not "
-            "reliably carry gen_ai.agent.name across SDKs.",
+            "Filters Agent summary, Agent run latency, Agent runs per interval and failures, and recent "
+            "failed runs in troubleshooting. A trace ID overrides it for troubleshooting. Panels marked "
+            "(all agents) stay workspace-wide because child spans and custom events do not reliably carry "
+            "gen_ai.agent.name across SDKs.",
+        ),
+        textbox(
+            "traceId", "*", "Trace ID (* for recent failures)",
+            "Optional. Enter an OperationId to inspect all matching agent invocations and related spans in the "
+            "selected time range; * shows recent failed agent invocations for the selected agent.",
         ),
     ], [
         panel(i, title, logs(filename, table), unit, "table" if table else "timeseries",
@@ -532,21 +615,7 @@ def build(config):
         description="Client-observed calls and latency to external dependencies. Hostnames in Target "
         "are telemetry metadata; do not emit secrets or customer data there.",
     ))
-    override(agents["panels"][4], "/^OperationId$/", {
-        "links": [{
-            "title": "Open this operation in Azure Logs",
-            "url": (
-                "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/"
-                "resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/"
-                "q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20"
-                "%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20"
-                "%27${__value.raw}%27%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20"
-                "ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20"
-                "order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false"
-            ),
-            "targetBlank": True,
-        }],
-    })
+    override(agents["panels"][4], "/^OperationId$/", {"links": [trace_logs_link()]})
     for field, color in (("P50_ms", "blue"), ("P95_ms", "purple"), ("P99_ms", "green")):
         override(agents["panels"][0], f"/.*{field}.*/", {"color": {"mode": "fixed", "fixedColor": color}})
     override(agents["panels"][1], "/.*ObservedRuns.*/", {"color": {"mode": "fixed", "fixedColor": "blue"}})
@@ -614,7 +683,10 @@ def build(config):
     for item in agents["panels"][2:]:
         item["description"] += " Not filtered by the agent variable."
     set_thresholds(agents["panels"][0], (2500, "orange"), (5000, "red"))
-    add_summary_row(agents["panels"], [agent_summary_panel(9, {"h": 4, "w": 24, "x": 0, "y": 0})])
+    add_summary_row(agents["panels"], [
+        agent_summary_panel(9, {"h": 4, "w": 24, "x": 0, "y": 0}),
+        agent_troubleshooting_panel(),
+    ])
     foundry_variables = [subscription, workspace] + [
         textbox(name, config["foundry"][key])
         for name, key in (("resourceGroup", "resourceGroup"), ("account", "account"), ("region", "region"))

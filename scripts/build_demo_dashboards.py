@@ -103,6 +103,14 @@ AGENT_DATA[9] = (
     "ObservedRuns,FailureRatePercent,P95_ms,LastObserved\n"
     f"{sum(AGENT_RUN_COUNTS)},{100 * sum(AGENT_DATA[2][1][1]) / sum(AGENT_RUN_COUNTS):.2f},1260,2026-04-01T12:00:00Z\n"
 )
+AGENT_DATA[10] = (
+    "TimeGenerated,OperationId,Agent,RunStatus,RunResult,RunDurationMs,Models,Deployments,ModelFailures,"
+    "Tools,ToolFailures,Dependencies,DependencyFailures\n"
+    "2026-04-01T11:58:00Z,0af7651916cd43dd8448eb211c80319c,support-agent,Failed,429,1450,"
+    "gpt-4o,gpt-4o-prod,1/2,search,0/1,HTTP: search.contoso.com,0/1\n"
+    "2026-04-01T11:53:00Z,4bf92f3577b34da6a3ce929d0e0e4736,research-agent,Failed,503,2420,"
+    "gpt-4o-mini,gpt-4o-mini-prod,0/1,web_search,1/1,HTTP: search.contoso.com,1/1\n"
+)
 
 BUSINESS_DATA = {
     1: AGENT_DATA[2][:1],
@@ -124,6 +132,15 @@ BUSINESS_DATA = {
 }
 
 
+def demo_link(link):
+    if not link["url"].startswith("/d/"):
+        return link
+    uid = link["url"].split("/")[2]
+    if f"demo-{uid}" not in DEMO_DASHBOARD_UIDS:
+        return None
+    return {**link, "url": link["url"].replace(f"/d/{uid}/", f"/d/demo-{uid}/", 1)}
+
+
 def demo_dashboard(source, samples):
     result = copy.deepcopy(source)
     # The uid prefix keeps the preview from ever replacing a live dashboard that shares a Grafana.
@@ -134,21 +151,15 @@ def demo_dashboard(source, samples):
         if variable["name"] in DEMO_VARIABLES:
             value = DEMO_VARIABLES[variable["name"]]
             variable.update({"query": value, "current": {"text": value, "value": value}})
-    result["links"] = [
-        {
-            **link,
-            "url": link["url"].replace(
-                f"/d/{link['url'].split('/')[2]}/",
-                f"/d/demo-{link['url'].split('/')[2]}/",
-                1,
-            ),
-        }
-        for link in result.get("links", [])
-        if not link["url"].startswith("/d/")
-        or f"demo-{link['url'].split('/')[2]}" in DEMO_DASHBOARD_UIDS
-    ]
+    result["links"] = [mapped for link in result.get("links", []) if (mapped := demo_link(link))]
     for item in result["panels"]:
         item["datasource"] = DEMO_DS
+        for field in item["fieldConfig"]["overrides"]:
+            for property in field["properties"]:
+                if property["id"] == "links":
+                    property["value"] = [
+                        mapped for link in property["value"] if (mapped := demo_link(link))
+                    ]
         if item["type"] == "text":
             continue
         sample = samples[item["id"]]

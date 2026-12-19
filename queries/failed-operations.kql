@@ -2,6 +2,7 @@ union AppRequests, AppDependencies
 | where $__timeFilter(TimeGenerated)
 | where Success == false
 | where isnotempty(tostring(Properties["gen_ai.operation.name"]))
+| where OperationId matches regex @"^[A-Za-z0-9_-]{1,128}$"
 | project TimeGenerated, OperationId, Name, ResultCode, DurationMs
 | order by TimeGenerated desc
 | take 100

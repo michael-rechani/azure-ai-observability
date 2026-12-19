@@ -87,9 +87,30 @@ class DemoDashboardTests(unittest.TestCase):
             for panel_id, real_panel in real_panels.items():
                 with self.subTest(dashboard=real_name, panel=panel_id):
                     rendered = demo_panels[panel_id]
-                    self.assertEqual(rendered["fieldConfig"], real_panel["fieldConfig"])
+                    rendered_config = json.loads(json.dumps(rendered["fieldConfig"]))
+                    for field in rendered_config["overrides"]:
+                        for property in field["properties"]:
+                            if property["id"] == "links":
+                                property["value"] = [
+                                    {**link, "url": link["url"].replace(
+                                        "/d/demo-", "/d/", 1) if link["url"].startswith("/d/demo-")
+                                     else link["url"]} for link in property["value"]
+                                ]
+                    self.assertEqual(rendered_config, real_panel["fieldConfig"])
                     self.assertEqual(rendered["options"], real_panel["options"])
                     self.assertEqual(rendered["gridPos"], real_panel["gridPos"])
+
+    def test_demo_trace_focus_stays_in_demo_and_portal_link_remains_external(self):
+        panel = next(item for item in self.demo["foundry-agents-demo.json"]["panels"] if item["id"] == 10)
+        portal, focus = next(property["value"] for field in panel["fieldConfig"]["overrides"]
+                             if field["matcher"]["options"] == "/^OperationId$/"
+                             for property in field["properties"] if property["id"] == "links")
+        self.assertTrue(portal["url"].startswith("https://portal.azure.com/"))
+        self.assertIn("${__from}", portal["url"])
+        self.assertIn("${__to}", portal["url"])
+        self.assertTrue(focus["url"].startswith("/d/demo-foundry-agent-operations/_?"))
+        self.assertIn("var-traceId=${__value.raw:percentencode}", focus["url"])
+        self.assertIn("${__url_time_range}", focus["url"])
 
     def test_simulated_series_are_coherent(self):
         utilization = demo_builder.PTU_DATA
@@ -120,6 +141,12 @@ class DemoDashboardTests(unittest.TestCase):
         self.assertTrue(min(latency[1][1]) <= float(summary["P95_ms"]) <= max(latency[1][1]))
         self.assertRegex(summary["LastObserved"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
         self.assertEqual(demo_builder.BUSINESS_DATA[8], demo_builder.AGENT_DATA[9])
+        troubleshooting = list(csv.DictReader(io.StringIO(demo_builder.AGENT_DATA[10])))
+        self.assertEqual(len(troubleshooting), 2)
+        self.assertTrue(all(row["RunStatus"] == "Failed" for row in troubleshooting))
+        self.assertEqual(troubleshooting[0]["ModelFailures"], "1/2")
+        self.assertEqual(troubleshooting[1]["ToolFailures"], "1/1")
+        self.assertTrue(all(row["Models"] != row["Deployments"] for row in troubleshooting))
 
     def test_dedicated_axes_distinguish_small_counts(self):
         agents = self.real["foundry-agents.json"]["panels"]
