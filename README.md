@@ -4,6 +4,8 @@
 
 Monitor existing **Microsoft Foundry** and **Azure OpenAI provisioned throughput (PTUs)** with separate dashboards backed by Azure Managed Grafana, Azure Monitor, and Application Insights / Log Analytics.
 
+Looking for **who uses your PTUs through APIM**? Start with the independent [Azure PTU and APIM Monitoring workbook](https://github.com/michael-rechani/azure-ptu-apim-monitoring). It estimates allocation by APIM subscription; this repo focuses on operational dashboards, alerts, and Foundry agent troubleshooting, and does not replace that workbook.
+
 ## Start here
 
 New here? Follow the [step-by-step guide](docs/getting-started.md), or choose a path:
@@ -19,6 +21,8 @@ New here? Follow the [step-by-step guide](docs/getting-started.md), or choose a 
 ### Foundry agent operations
 
 ![Grafana dashboard: Foundry agent operations](docs/images/foundry-grafana-preview.png)
+
+[Troubleshoot failed agent runs and their model, tool, and dependency spans](docs/setup.md#reading-the-dashboards).
 
 ### Azure OpenAI PTU performance
 
@@ -94,7 +98,7 @@ Disabling a Bicep feature does not necessarily delete previously deployed resour
 | Area | Included | Prerequisite / boundary |
 | --- | --- | --- |
 | Foundry estate | Accounts, projects and ML workspaces | Resource Graph visibility |
-| Foundry agents | Runs, failures, latency, tools, tokens and traces | Instrumented telemetry; agent filter covers run charts and summary only |
+| Foundry agents | Runs, failures, latency, tools, tokens and traces; recent failed runs and trace-level model/tool/dependency diagnostics | Instrumented telemetry; agent filter covers run charts, summary and recent failures; trace focus overrides it |
 | Foundry model usage | Requests and tokens | OpenAI metrics, not all providers |
 | Estimated token cost | Tokens × maintained list prices | Estimate only; excludes PTU, batch and negotiated pricing |
 | Billed cost | Opt-in Infinity dashboard | Shared identity and secret; see security defaults |

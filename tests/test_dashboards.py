@@ -509,7 +509,7 @@ class DashboardTests(unittest.TestCase):
         filter_line = '| where selectedAgent in ("", "*") or Agent =~ selectedAgent'
         filtered = {
             "agent-latency.kql", "agent-runs.kql", "agent-run-volume.kql",
-            "agent-failure-rate.kql", "agent-summary.kql",
+            "agent-failure-rate.kql", "agent-summary.kql", "agent-troubleshooting.kql",
         }
         for path in sorted((ROOT / "queries").glob("*.kql")):
             query = path.read_text()
@@ -520,8 +520,12 @@ class DashboardTests(unittest.TestCase):
                     # dollar sign or parenthesis in the substituted text, and Kusto decodes it.
                     self.assertEqual(reference.findall(query), ["${agent:percentencode}"])
                     self.assertTrue(query.startswith(declaration + "\n"))
-                    self.assertIn(filter_line, query)
-                    self.assertLess(query.index("extend Agent ="), query.index(filter_line))
+                    if path.name == "agent-troubleshooting.kql":
+                        self.assertIn('selectedAgent in ("", "*") or Agent =~ selectedAgent', query)
+                        self.assertLess(query.index("Agent ="), query.index("selectedAgent in"))
+                    else:
+                        self.assertIn(filter_line, query)
+                        self.assertLess(query.index("extend Agent ="), query.index(filter_line))
                 else:
                     self.assertEqual(reference.findall(query), [])
         for dashboard in self.dashboards.values():
@@ -534,6 +538,72 @@ class DashboardTests(unittest.TestCase):
             with self.subTest(panel=item["title"]):
                 self.assertEqual(is_filtered, "Not filtered by the agent variable" not in item["description"])
                 self.assertEqual(not is_filtered, "(all agents)" in item["title"])
+
+    def test_agent_troubleshooting_correlates_only_retained_spans_in_the_same_trace(self):
+        dashboard = self.dashboards["foundry-agents.json"]
+        panel = next(p for p in dashboard["panels"] if p["id"] == 10)
+        query = panel["targets"][0]["azureLogAnalytics"]["query"]
+        self.assertEqual(query, (ROOT / "queries" / "agent-troubleshooting.kql").read_text(encoding="utf-8"))
+        self.assertEqual(panel["gridPos"], {"h": 9, "w": 24, "x": 0, "y": 36})
+        self.assertEqual(panel["targets"][0]["azureLogAnalytics"]["resultFormat"], "table")
+        self.assertEqual(panel["targets"][0]["azureLogAnalytics"]["resources"], ["$workspaceResourceId"])
+        self.assertEqual(query.count("$__timeFilter(TimeGenerated)"), 1)
+        self.assertIn('let selectedTrace = url_decode("${traceId:percentencode}");', query)
+        self.assertIn('OperationId matches regex @"^[A-Za-z0-9_-]{1,128}$"', query)
+        self.assertIn("OperationId = tolower(OperationId)", query)
+        self.assertIn('selectedTrace in ("", "*")', query)
+        self.assertIn('Success == false and (selectedAgent in ("", "*") or Agent =~ selectedAgent)', query)
+        self.assertIn('selectedTrace !in ("", "*") and OperationId =~ selectedTrace', query)
+        self.assertIn("top 50 by TimeGenerated desc", query)
+        self.assertIn("OperationId in (runs | project OperationId)", query)
+        self.assertIn("join kind=leftouter related on OperationId", query)
+        self.assertIn('IsModel = Operation in ("chat", "text_completion")', query)
+        self.assertIn('IsTool = Operation == "execute_tool"', query)
+        self.assertIn('Operation !in ("invoke_agent", "chat", "text_completion", "execute_tool")', query)
+        self.assertIn('DependencyType !in~ ("InProc", "InProcRemote")', query)
+        self.assertIn('parse_url(DependencyTarget).Host', query)
+        self.assertIn('split(DependencyTarget, ":")[0]', query)
+        self.assertIn('iff(isempty(ResponseModel), RequestModel, ResponseModel)', query)
+        self.assertIn('iff(isempty(Deployment), AzureDeployment, Deployment)', query)
+        self.assertIn('gen_ai.deployment.name', query)
+        self.assertIn('azure.ai.deployment.name', query)
+        for label in ("Models", "Deployments", "Tools", "Dependencies"):
+            self.assertIn(f"strcat_array(array_sort_asc({label}),", query)
+        for kind in ("Model", "Tool", "Dependency"):
+            self.assertIn(f"{kind}Calls = countif(Is{kind})", query)
+            self.assertIn(f"{kind}Known = countif(Is{kind} and isnotnull(Success))", query)
+            self.assertIn(f"{kind}Failed = countif(Is{kind} and Success == false)", query)
+            self.assertIn(f'iff({kind}Known < {kind}Calls, " (?)", "")', query)
+            self.assertIn(f'iff({kind}Calls > 0, strcat(', query)
+        self.assertIn('strcat_array(array_sort_asc(Models), ", "), "")', query)
+        self.assertNotIn("sum(ItemCount)", query)
+        self.assertIn("shared trace", panel["description"])
+        self.assertIn("not a causal", panel["description"])
+        fields = {
+            entry["matcher"]["options"]: {p["id"]: p["value"] for p in entry["properties"]}
+            for entry in panel["fieldConfig"]["overrides"]
+        }
+        for field in ("ModelFailures", "ToolFailures", "DependencyFailures"):
+            self.assertEqual(fields[f"/^{field}$/"]["noValue"], "not observed")
+            self.assertEqual(fields[f"/^{field}$/"]["mappings"][0]["options"][""]["text"], "not observed")
+        for field in ("Models", "Deployments", "Tools", "Dependencies"):
+            self.assertEqual(fields[f"/^{field}$/"]["noValue"], "not reported")
+            self.assertEqual(fields[f"/^{field}$/"]["mappings"][0]["options"][""]["text"], "not reported")
+        self.assertEqual(fields["/^RunDurationMs$/"]["unit"], "ms")
+        trace_links = fields["/^OperationId$/"]["links"]
+        self.assertEqual([link["title"] for link in trace_links], [
+            "Open this operation in Azure Logs", "Focus this trace in the dashboard",
+        ])
+        self.assertIn("AppDependencies", trace_links[0]["url"])
+        self.assertTrue(trace_links[0]["targetBlank"])
+        self.assertIn("var-traceId=${__value.raw:percentencode}", trace_links[1]["url"])
+        self.assertIn("var-workspaceResourceId=${workspaceResourceId:percentencode}", trace_links[1]["url"])
+        self.assertIn("${__url_time_range}", trace_links[1]["url"])
+        self.assertFalse(trace_links[1]["targetBlank"])
+        variables = {v["name"]: v for v in dashboard["templating"]["list"]}
+        self.assertEqual(variables["traceId"]["current"]["value"], "*")
+        self.assertIn("overrides", variables["agent"]["description"])
+        self.assertIn("selected time range", variables["traceId"]["description"])
 
     def test_agent_variable_defaults_to_all_and_is_shared_only_between_agent_dashboards(self):
         expected = {

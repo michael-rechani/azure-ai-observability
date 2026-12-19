@@ -74,9 +74,10 @@ run "business_overview_is_opt_in" {
       { for v in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).templating.list : v.name => v.current.value } == {
         workspaceResourceId = var.dashboard_defaults.monitoring_workspace_resource_id
         agent               = "*"
+        traceId             = "*"
       }
     )
-    error_message = "Agent dashboards should use the monitoring workspace unless a separate telemetry workspace is configured, and show every agent by default."
+    error_message = "Agent dashboards should use the monitoring workspace unless a separate telemetry workspace is configured, show every agent and default to recent failures."
   }
   assert {
     condition = one([
@@ -137,6 +138,7 @@ run "dashboard_defaults_target_real_resources" {
       { for v in jsondecode(grafana_dashboard.monitoring["foundry_agents"].config_json).templating.list : v.name => v.current.value } == {
         workspaceResourceId = var.dashboard_defaults.telemetry_workspace_resource_id
         agent               = "*"
+        traceId             = "*"
       } &&
       { for v in jsondecode(grafana_dashboard.monitoring["business_overview"].config_json).templating.list : v.name => v.current.value } == {
         workspaceResourceId = var.dashboard_defaults.telemetry_workspace_resource_id

@@ -120,6 +120,12 @@ class DemoDashboardTests(unittest.TestCase):
         self.assertTrue(min(latency[1][1]) <= float(summary["P95_ms"]) <= max(latency[1][1]))
         self.assertRegex(summary["LastObserved"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
         self.assertEqual(demo_builder.BUSINESS_DATA[8], demo_builder.AGENT_DATA[9])
+        troubleshooting = list(csv.DictReader(io.StringIO(demo_builder.AGENT_DATA[10])))
+        self.assertEqual(len(troubleshooting), 2)
+        self.assertTrue(all(row["RunStatus"] == "Failed" for row in troubleshooting))
+        self.assertEqual(troubleshooting[0]["ModelFailures"], "1/2")
+        self.assertEqual(troubleshooting[1]["ToolFailures"], "1/1")
+        self.assertTrue(all(row["Models"] != row["Deployments"] for row in troubleshooting))
 
     def test_dedicated_axes_distinguish_small_counts(self):
         agents = self.real["foundry-agents.json"]["panels"]

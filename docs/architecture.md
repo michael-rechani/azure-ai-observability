@@ -26,7 +26,7 @@ No custom exporter is needed for PTU utilization. In particular, **utilization V
 
 | Concern | Coverage / extension |
 | --- | --- |
-| Agent latency, failures, tool execution | Included when spans match the contract |
+| Agent latency, failures, tool execution | Included when spans match the contract; the troubleshooting table correlates retained model, tool and dependency spans by trace ID, not by causal attribution |
 | Model/token usage | Included for OpenAI platform metrics and instrumented model spans |
 | Other model providers, serverless or managed compute | Add their supported Azure metric namespaces or runtime instrumentation; do not reuse OpenAI metric names |
 | Safety and quality | Optional evaluation-event panel; wire actual evaluators and provider-specific safety telemetry separately |

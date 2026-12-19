@@ -103,6 +103,14 @@ AGENT_DATA[9] = (
     "ObservedRuns,FailureRatePercent,P95_ms,LastObserved\n"
     f"{sum(AGENT_RUN_COUNTS)},{100 * sum(AGENT_DATA[2][1][1]) / sum(AGENT_RUN_COUNTS):.2f},1260,2026-04-01T12:00:00Z\n"
 )
+AGENT_DATA[10] = (
+    "TimeGenerated,OperationId,Agent,RunStatus,RunResult,RunDurationMs,Models,Deployments,ModelFailures,"
+    "Tools,ToolFailures,Dependencies,DependencyFailures\n"
+    "2026-04-01T11:58:00Z,0af7651916cd43dd8448eb211c80319c,support-agent,Failed,429,1450,"
+    "gpt-4o,gpt-4o-prod,1/2,search,0/1,HTTP: search.contoso.com,0/1\n"
+    "2026-04-01T11:53:00Z,4bf92f3577b34da6a3ce929d0e0e4736,research-agent,Failed,503,2420,"
+    "gpt-4o-mini,gpt-4o-mini-prod,0/1,web_search,1/1,HTTP: search.contoso.com,1/1\n"
+)
 
 BUSINESS_DATA = {
     1: AGENT_DATA[2][:1],

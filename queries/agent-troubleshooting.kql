@@ -1,0 +1,64 @@
+let selectedAgent = url_decode("${agent:percentencode}");
+let selectedTrace = url_decode("${traceId:percentencode}");
+let spans = materialize(
+    union AppRequests, AppDependencies
+    | where $__timeFilter(TimeGenerated)
+    | where OperationId matches regex @"^[A-Za-z0-9_-]{1,128}$"
+    | extend OperationId = tolower(OperationId)
+    | extend Operation = tostring(Properties["gen_ai.operation.name"]),
+        Agent = tostring(Properties["gen_ai.agent.name"]),
+        Tool = tostring(Properties["gen_ai.tool.name"]),
+        ResponseModel = tostring(Properties["gen_ai.response.model"]),
+        RequestModel = tostring(Properties["gen_ai.request.model"]),
+        Deployment = tostring(Properties["gen_ai.deployment.name"]),
+        AzureDeployment = tostring(Properties["azure.ai.deployment.name"]),
+        DependencyTarget = tostring(column_ifexists("Target", "")),
+        DependencyType = tostring(column_ifexists("Type", ""))
+    | extend Model = iff(isempty(ResponseModel), RequestModel, ResponseModel),
+        Deployment = iff(isempty(Deployment), AzureDeployment, Deployment)
+    | extend IsModel = Operation in ("chat", "text_completion"),
+        IsTool = Operation == "execute_tool",
+        DependencyHost = case(
+            DependencyTarget startswith "https://" or DependencyTarget startswith "http://",
+                tostring(parse_url(DependencyTarget).Host),
+            DependencyTarget matches regex @"^[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?$",
+                tostring(split(DependencyTarget, ":")[0]),
+            ""
+        )
+    | extend IsDependency = Operation !in ("invoke_agent", "chat", "text_completion", "execute_tool")
+        and isnotempty(DependencyHost) and DependencyType !in~ ("InProc", "InProcRemote")
+);
+let runs = spans
+| where Operation == "invoke_agent"
+| where (selectedTrace in ("", "*") and Success == false and (selectedAgent in ("", "*") or Agent =~ selectedAgent))
+    or (selectedTrace !in ("", "*") and OperationId =~ selectedTrace)
+| top 50 by TimeGenerated desc
+| project TimeGenerated, OperationId, Agent, RunResult = ResultCode, RunDurationMs = DurationMs,
+    RunStatus = case(Success == false, "Failed", Success == true, "Succeeded", "Unknown");
+let related = spans
+| where OperationId in (runs | project OperationId)
+| extend Dependency = iff(isempty(DependencyType), DependencyHost, strcat(DependencyType, ": ", DependencyHost))
+| summarize Models = make_set_if(Model, (IsModel or Operation == "invoke_agent") and isnotempty(Model), 8),
+    Deployments = make_set_if(Deployment, (IsModel or Operation == "invoke_agent") and isnotempty(Deployment), 8),
+    Tools = make_set_if(Tool, IsTool and isnotempty(Tool), 8),
+    Dependencies = make_set_if(Dependency, IsDependency, 8),
+    ModelCalls = countif(IsModel), ModelKnown = countif(IsModel and isnotnull(Success)),
+    ModelFailed = countif(IsModel and Success == false),
+    ToolCalls = countif(IsTool), ToolKnown = countif(IsTool and isnotnull(Success)),
+    ToolFailed = countif(IsTool and Success == false),
+    DependencyCalls = countif(IsDependency), DependencyKnown = countif(IsDependency and isnotnull(Success)),
+    DependencyFailed = countif(IsDependency and Success == false)
+    by OperationId
+| project OperationId,
+    Models = iff(array_length(Models) > 0, strcat_array(array_sort_asc(Models), ", "), ""),
+    Deployments = iff(array_length(Deployments) > 0, strcat_array(array_sort_asc(Deployments), ", "), ""),
+    Tools = iff(array_length(Tools) > 0, strcat_array(array_sort_asc(Tools), ", "), ""),
+    Dependencies = iff(array_length(Dependencies) > 0, strcat_array(array_sort_asc(Dependencies), ", "), ""),
+    ModelFailures = iff(ModelCalls > 0, strcat(tostring(ModelFailed), "/", tostring(ModelCalls), iff(ModelKnown < ModelCalls, " (?)", "")), ""),
+    ToolFailures = iff(ToolCalls > 0, strcat(tostring(ToolFailed), "/", tostring(ToolCalls), iff(ToolKnown < ToolCalls, " (?)", "")), ""),
+    DependencyFailures = iff(DependencyCalls > 0, strcat(tostring(DependencyFailed), "/", tostring(DependencyCalls), iff(DependencyKnown < DependencyCalls, " (?)", "")), "");
+runs
+| join kind=leftouter related on OperationId
+| project TimeGenerated, OperationId, Agent, RunStatus, RunResult, RunDurationMs, Models, Deployments,
+    ModelFailures, Tools, ToolFailures, Dependencies, DependencyFailures
+| order by TimeGenerated desc

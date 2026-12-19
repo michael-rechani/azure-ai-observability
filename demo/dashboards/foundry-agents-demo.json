@@ -1211,6 +1211,411 @@
         "justifyMode": "center",
         "orientation": "auto"
       }
+    },
+    {
+      "id": 10,
+      "title": "Agent-to-model troubleshooting - recent failures / trace focus",
+      "type": "table",
+      "description": "Recent failed agent invocations (up to 50), or all agent invocations in a supplied trace ID within the selected time range. The trace ID overrides the agent filter. Models, deployments, tools and external dependency hosts are correlated by OperationId only; they may include sibling agents in a shared trace. This is not a causal attribution. Model calls require child chat/text_completion spans; an agent span can report a model without a child call. Failure/call counts are known failures / retained spans; (?) flags unknown outcomes. Up to 8 distinct values per field. Open Azure Logs for the full trace.",
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "ai-demo-data"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "ai-demo-data"
+          },
+          "refId": "A",
+          "scenarioId": "csv_content",
+          "csvContent": "TimeGenerated,OperationId,Agent,RunStatus,RunResult,RunDurationMs,Models,Deployments,ModelFailures,Tools,ToolFailures,Dependencies,DependencyFailures\n2026-04-01T11:58:00Z,0af7651916cd43dd8448eb211c80319c,support-agent,Failed,429,1450,gpt-4o,gpt-4o-prod,1/2,search,0/1,HTTP: search.contoso.com,0/1\n2026-04-01T11:53:00Z,4bf92f3577b34da6a3ce929d0e0e4736,research-agent,Failed,503,2420,gpt-4o-mini,gpt-4o-mini-prod,0/1,web_search,1/1,HTTP: search.contoso.com,1/1\n"
+        }
+      ],
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No data"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^TimeGenerated$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Time"
+              },
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^OperationId$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Trace ID"
+              },
+              {
+                "id": "custom.width",
+                "value": 215
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Agent$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Agent"
+              },
+              {
+                "id": "custom.width",
+                "value": 105
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^RunStatus$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Run status"
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^RunResult$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Result"
+              },
+              {
+                "id": "custom.width",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^RunDurationMs$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Run duration"
+              },
+              {
+                "id": "custom.width",
+                "value": 85
+              },
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Models$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Model(s)"
+              },
+              {
+                "id": "custom.width",
+                "value": 120
+              },
+              {
+                "id": "noValue",
+                "value": "not reported"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "": {
+                        "text": "not reported",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Deployments$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Deployment(s)"
+              },
+              {
+                "id": "custom.width",
+                "value": 120
+              },
+              {
+                "id": "noValue",
+                "value": "not reported"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "": {
+                        "text": "not reported",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^ModelFailures$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Model failures / calls"
+              },
+              {
+                "id": "custom.width",
+                "value": 105
+              },
+              {
+                "id": "noValue",
+                "value": "not observed"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "": {
+                        "text": "not observed",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Tools$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Tool(s)"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              },
+              {
+                "id": "noValue",
+                "value": "not reported"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "": {
+                        "text": "not reported",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^ToolFailures$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Tool failures / calls"
+              },
+              {
+                "id": "custom.width",
+                "value": 105
+              },
+              {
+                "id": "noValue",
+                "value": "not observed"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "": {
+                        "text": "not observed",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Dependencies$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Dependency host(s)"
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              },
+              {
+                "id": "noValue",
+                "value": "not reported"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "": {
+                        "text": "not reported",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^DependencyFailures$/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Dependency failures / calls"
+              },
+              {
+                "id": "custom.width",
+                "value": 125
+              },
+              {
+                "id": "noValue",
+                "value": "not observed"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "": {
+                        "text": "not observed",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^OperationId$/"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open this operation in Azure Logs",
+                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
+                    "targetBlank": true
+                  },
+                  {
+                    "title": "Focus this trace in the dashboard",
+                    "url": "/d/foundry-agent-operations/_?var-workspaceResourceId=${workspaceResourceId:percentencode}&var-agent=${agent:percentencode}&var-traceId=${__value.raw:percentencode}&${__url_time_range}",
+                    "targetBlank": false
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Time",
+            "desc": true
+          }
+        ]
+      }
     }
   ],
   "templating": {
@@ -1236,7 +1641,19 @@
           "value": "*"
         },
         "hide": 0,
-        "description": "Filters Agent summary, Agent run latency, and Agent runs per interval and failures. Panels marked (all agents) stay workspace-wide because child spans and custom events do not reliably carry gen_ai.agent.name across SDKs."
+        "description": "Filters Agent summary, Agent run latency, Agent runs per interval and failures, and recent failed runs in troubleshooting. A trace ID overrides it for troubleshooting. Panels marked (all agents) stay workspace-wide because child spans and custom events do not reliably carry gen_ai.agent.name across SDKs."
+      },
+      {
+        "name": "traceId",
+        "label": "Trace ID (* for recent failures)",
+        "type": "textbox",
+        "query": "*",
+        "current": {
+          "text": "*",
+          "value": "*"
+        },
+        "hide": 0,
+        "description": "Optional. Enter an OperationId to inspect all matching agent invocations and related spans in the selected time range; * shows recent failed agent invocations for the selected agent."
       }
     ]
   },

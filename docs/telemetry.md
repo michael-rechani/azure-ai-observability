@@ -7,11 +7,11 @@ The dashboards query workspace tables `AppRequests`, `AppDependencies`, and opti
 | Span | Attribute | Expected value |
 | --- | --- | --- |
 | Agent execution | `gen_ai.operation.name` | `invoke_agent` |
-| Agent execution | `gen_ai.agent.name` | Actual agent name. The dashboards' optional `agent` control matches it case-insensitively and exactly on agent run panels; child spans and custom events do not reliably carry this attribute across SDKs, so those panels stay workspace-wide and are labelled `(all agents)` (see [Reading the dashboards](setup.md#reading-the-dashboards)) |
+| Agent execution | `gen_ai.agent.name` | Actual agent name. The dashboards' optional `agent` control matches it case-insensitively and exactly on agent run panels and recent failed runs in troubleshooting; child spans and custom events do not reliably carry this attribute across SDKs, so workspace-wide panels are labelled `(all agents)` (see [Reading the dashboards](setup.md#reading-the-dashboards)) |
 | Tool execution | `gen_ai.operation.name` | `execute_tool` |
 | Tool execution | `gen_ai.tool.name` | Actual tool name |
 | Model request | `gen_ai.operation.name` | `chat` or `text_completion`; for Foundry prompt agents, the `invoke_agent` span itself carries the usage |
-| Model request | `gen_ai.response.model` | Actual response model |
+| Model request | `gen_ai.response.model` | Actual response model; troubleshooting falls back to `gen_ai.request.model` when absent |
 | Model request | `gen_ai.usage.input_tokens` | Actual numeric input token count |
 | Model request | `gen_ai.usage.output_tokens` | Actual numeric output token count |
 
@@ -23,7 +23,9 @@ The queries use `ItemCount` for sampled request totals. Trace percentile calcula
 
 ## Optional attribution
 
-Preserve `gen_ai.agent.id`, the actual deployment name, a project identifier such as `obs.project.name`, application role, and environment on spans. Do not use prompt contents or customer identifiers as attribute labels. The starter groups by agent/model/tool, not project; add explicit project/resource filters before sharing a workspace across unrelated teams.
+Preserve `gen_ai.agent.id`, the actual deployment name, a project identifier such as `obs.project.name`, application role, and environment on spans. Troubleshooting reads explicit deployment names from `gen_ai.deployment.name` (or `azure.ai.deployment.name` if your SDK uses that key); it never treats the response model as the deployment name. For a Foundry prompt agent, a model can be present on `invoke_agent` without a separate model call. Do not use prompt contents or customer identifiers as attribute labels. The starter groups by agent/model/tool, not project; add explicit project/resource filters before sharing a workspace across unrelated teams.
+
+Troubleshooting groups retained spans by `OperationId` (an alphanumeric ID with dashes or underscores, up to 128 characters) and shows at most eight distinct values per field. The trace is the correlation boundary, not proof that each span belongs to a particular agent if multiple agents share a trace. The query does not expose raw dependency URLs, user information or paths; for HTTP targets it shows only the host, and for bare hostnames it strips a port. Generic internal `InProc` / `InProcRemote` spans and recognized agent, model and tool spans are not counted again as dependencies.
 
 ## What Foundry did and did not emit
 
