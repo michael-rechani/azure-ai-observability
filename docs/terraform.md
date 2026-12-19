@@ -24,6 +24,8 @@ The Grafana stage needs an existing endpoint and a propagated Grafana Admin role
 
 Copy `terraform/azure/example.tfvars.example` to `terraform/azure/local.tfvars`; replace all placeholder values. The example sets `create_resource_group = true` for a new group. Set it to `false` to use an existing group; the variable defaults to `false` for compatibility with existing deployments. Account IDs are full ARM resource IDs; `ptu_deployments` are actual provisioned deployment names, not model names. Use an empty set for an account without PTUs. The example creates an alert email action group; the address is stored in Terraform state and Azure.
 
+Optionally set `notification_secure_webhook` to send action-group alerts to an existing Entra-protected HTTPS endpoint in addition to email. The receiver and Entra role assignment are external to this stack; see [secure webhook setup](alerts.md#optional-secure-webhook-delivery).
+
 Optionally list existing application identities to grant **Monitoring Metrics Publisher** on the new Application Insights resource. Use Entra **object IDs**, not application/client IDs; omit the map if another process manages these permissions:
 
 ```hcl

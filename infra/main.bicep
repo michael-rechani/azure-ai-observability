@@ -19,6 +19,26 @@ param grafanaAdminPrincipalType string = 'User'
 @minLength(3)
 param notificationEmail string
 
+type SecureWebhook = {
+  @minLength(8)
+  serviceUri: string
+  @minLength(36)
+  @maxLength(36)
+  objectId: string
+  @minLength(36)
+  @maxLength(36)
+  tenantId: string
+  @minLength(1)
+  identifierUri: string
+}
+
+@description('Optional Entra-authenticated HTTPS action-group receiver. Use the receiver app registration object ID and identifier URI; do not put credentials, a query, or a fragment in serviceUri.')
+param notificationSecureWebhook SecureWebhook?
+
+@description('Reject an invalid secure webhook URL or incomplete authentication configuration.')
+@allowed([true])
+param notificationSecureWebhookConfigured bool = any(notificationSecureWebhook == null ? true : (startsWith(toLower(notificationSecureWebhook!.serviceUri), 'https://') && !contains(notificationSecureWebhook!.serviceUri, '?') && !contains(notificationSecureWebhook!.serviceUri, '#') && !contains(notificationSecureWebhook!.serviceUri, '\\') && !contains(notificationSecureWebhook!.serviceUri, ' ') && !contains(notificationSecureWebhook!.serviceUri, '\t') && !contains(notificationSecureWebhook!.serviceUri, '\n') && !contains(notificationSecureWebhook!.serviceUri, '\r') && !contains(split(replace(toLower(notificationSecureWebhook!.serviceUri), 'https://', ''), '/')[0], '@') && length(split(replace(toLower(notificationSecureWebhook!.serviceUri), 'https://', ''), '/')[0]) > 0 && notificationSecureWebhook!.objectId != '00000000-0000-0000-0000-000000000000' && notificationSecureWebhook!.tenantId != '00000000-0000-0000-0000-000000000000' && !empty(trim(notificationSecureWebhook!.identifierUri))))
+
 @description('Select a currently supported Grafana major version for the deployment region.')
 param grafanaMajorVersion string = '12'
 
@@ -415,6 +435,17 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
         useCommonAlertSchema: true
       }
     ]
+    webhookReceivers: notificationSecureWebhookConfigured && notificationSecureWebhook != null ? [
+      {
+        name: 'secure-webhook'
+        serviceUri: notificationSecureWebhook!.serviceUri
+        useCommonAlertSchema: true
+        useAadAuth: true
+        objectId: notificationSecureWebhook!.objectId
+        tenantId: notificationSecureWebhook!.tenantId
+        identifierUri: notificationSecureWebhook!.identifierUri
+      }
+    ] : []
   }
 }
 

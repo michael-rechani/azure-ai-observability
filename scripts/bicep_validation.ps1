@@ -47,6 +47,22 @@ function Test-BicepDeploymentParameters {
         throw 'notificationEmail must be a real alert recipient.'
     }
 
+    $secureWebhook = Get-BicepParameter $Parameters 'notificationSecureWebhook'
+    if ($null -ne $secureWebhook) {
+        $serviceUri = [string]$secureWebhook.serviceUri
+        $uri = $null
+        if (-not [uri]::TryCreate($serviceUri, [UriKind]::Absolute, [ref] $uri) -or $uri.Scheme -ine 'https' -or
+            -not $uri.Host -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $serviceUri -match '\s' -or
+            $serviceUri -match '[?#\\]') {
+            throw 'notificationSecureWebhook.serviceUri must be HTTPS with a host and no credentials, query, fragment, or whitespace.'
+        }
+        Assert-RealGuid $secureWebhook.objectId 'notificationSecureWebhook.objectId'
+        Assert-RealGuid $secureWebhook.tenantId 'notificationSecureWebhook.tenantId'
+        if ([string]::IsNullOrWhiteSpace([string]$secureWebhook.identifierUri)) {
+            throw 'notificationSecureWebhook.identifierUri must identify the receiver Entra application.'
+        }
+    }
+
     $accounts = @(Get-BicepParameter $Parameters 'monitoredAccounts' @())
     $workspaces = @(Get-BicepParameter $Parameters 'existingTelemetryWorkspaces' @())
     $accountIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

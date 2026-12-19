@@ -29,6 +29,8 @@ Preserve `gen_ai.agent.id`, the actual deployment name, a project identifier suc
 
 Troubleshooting groups retained spans by `OperationId` (an alphanumeric ID with dashes or underscores, up to 128 characters) and shows at most eight distinct values per field. It preserves the displayed ID and uses a separate case-insensitive key for joining related spans; trace focus and Azure Logs links are case-insensitive. The trace is the correlation boundary, not proof that each span belongs to a particular agent if multiple agents share a trace. The query does not expose raw dependency URLs, user information or paths; for HTTP targets it shows only the host, and for bare hostnames it strips a port. Generic internal `InProc` / `InProcRemote` spans and recognized agent, model and tool spans are not counted again as dependencies. Dependency types come from the `DependencyType` column (`HTTP`, `SQL`, etc.), not the `Type` table-name column.
 
+Troubleshooting selects at most 50 matching invocation spans before extracting child attributes or materializing any rows. Freshness uses one seven-day scan and five fixed output rows rather than expanding each span; it still reads both span tables. Compare query duration, CPU, and scanned data in Log Analytics before and after changes on a representative workspace; offline KQL validation cannot measure execution cost.
+
 ## What Foundry did and did not emit
 
 Observed in the Lab with a real Foundry prompt agent, `azure-ai-projects` 2.6.1 and the Azure Monitor OpenTelemetry distro in the calling application, with Application Insights connected to the project. This is one SDK version and one agent type; treat it as a worked example and re-check your own.

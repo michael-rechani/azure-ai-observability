@@ -4,6 +4,13 @@ param location = 'eastus'
 param namePrefix = 'ai-observe'
 param grafanaAdminObjectId = '00000000-0000-0000-0000-000000000000'
 param notificationEmail = 'replace-me@example.invalid'
+// Optional Entra-authenticated action-group receiver (email remains enabled); see docs/alerts.md.
+// param notificationSecureWebhook = {
+//   serviceUri: 'https://receiver.example.com/alerts'
+//   objectId: '11111111-1111-1111-1111-111111111111' // Receiver app registration object ID, not application/client ID.
+//   tenantId: '22222222-2222-2222-2222-222222222222'
+//   identifierUri: 'api://33333333-3333-3333-3333-333333333333'
+// }
 param monitoredAccounts = [
   {
     subscriptionId: '00000000-0000-0000-0000-000000000000'

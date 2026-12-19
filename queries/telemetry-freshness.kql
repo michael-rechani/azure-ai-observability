@@ -8,22 +8,22 @@ let signals = datatable(Signal:string, SignalOrder:int) [
     "Model calls (child spans)", 4,
     "Tool calls", 5
 ];
-let spans = union AppRequests, AppDependencies
+let observations = union AppRequests, AppDependencies
 | where TimeGenerated between (asOf - 7d .. asOf)
 | extend Operation = tostring(Properties["gen_ai.operation.name"])
-| project TimeGenerated, Operation;
-let observations = spans
-| extend Signals = pack_array(
-    "All application spans",
-    iff(isnotempty(Operation), "Recognized GenAI spans", ""),
-    iff(Operation == "invoke_agent", "Agent runs", ""),
-    iff(Operation in ("chat", "text_completion"), "Model calls (child spans)", ""),
-    iff(Operation == "execute_tool", "Tool calls", ""))
-| mv-expand Signal = Signals to typeof(string)
-| where isnotempty(Signal)
-| summarize LastObserved = max(TimeGenerated), RetainedSpans = count() by Signal;
+| summarize AllLast = max(TimeGenerated), AllCount = count(),
+    GenAILast = maxif(TimeGenerated, isnotempty(Operation)), GenAICount = countif(isnotempty(Operation)),
+    AgentLast = maxif(TimeGenerated, Operation == "invoke_agent"), AgentCount = countif(Operation == "invoke_agent"),
+    ModelLast = maxif(TimeGenerated, Operation in ("chat", "text_completion")), ModelCount = countif(Operation in ("chat", "text_completion")),
+    ToolLast = maxif(TimeGenerated, Operation == "execute_tool"), ToolCount = countif(Operation == "execute_tool");
 signals
-| join kind=leftouter observations on Signal
+| extend JoinKey = 1
+| join kind=inner (observations | extend JoinKey = 1) on JoinKey
+| extend LastObserved = case(Signal == "All application spans", AllLast, Signal == "Recognized GenAI spans", GenAILast,
+    Signal == "Agent runs", AgentLast, Signal == "Model calls (child spans)", ModelLast, ToolLast),
+    RetainedSpans = case(Signal == "All application spans", AllCount, Signal == "Recognized GenAI spans", GenAICount,
+    Signal == "Agent runs", AgentCount, Signal == "Model calls (child spans)", ModelCount, ToolCount)
+| extend LastObserved = iff(RetainedSpans > 0, LastObserved, datetime(null))
 | extend AgeMinutes = iff(isnotnull(LastObserved), tolong(ceiling((asOf - LastObserved) / 1m)), long(null))
 | extend Status = case(isnull(LastObserved), "No data in 7d", AgeMinutes > freshnessMinutes, "Stale", "Recent")
 | project SignalOrder, Signal, Status, LastObserved, AgeMinutes,

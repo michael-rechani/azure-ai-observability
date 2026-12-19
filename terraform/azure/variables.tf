@@ -81,6 +81,34 @@ variable "notification_email" {
   }
 }
 
+variable "notification_secure_webhook" {
+  description = "Optional Entra-authenticated HTTPS action-group receiver. Supply the receiver app registration's object ID and identifier URI; use a URL without credentials, query or fragment."
+  type = object({
+    service_uri    = string
+    object_id      = string
+    tenant_id      = string
+    identifier_uri = string
+  })
+  default = null
+  validation {
+    condition = var.notification_secure_webhook == null ? true : (
+      can(regex("(?i)^https://(\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\s]+)(:[0-9]+)?(/[^?#\\s]*)?$", var.notification_secure_webhook.service_uri)) &&
+      !strcontains(var.notification_secure_webhook.service_uri, "\\")
+    )
+    error_message = "notification_secure_webhook.service_uri must be HTTPS with a host and no credentials, query, fragment, or whitespace."
+  }
+  validation {
+    condition = var.notification_secure_webhook == null ? true : (
+      can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.notification_secure_webhook.object_id)) &&
+      can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.notification_secure_webhook.tenant_id)) &&
+      var.notification_secure_webhook.object_id != "00000000-0000-0000-0000-000000000000" &&
+      var.notification_secure_webhook.tenant_id != "00000000-0000-0000-0000-000000000000" &&
+      trimspace(var.notification_secure_webhook.identifier_uri) != ""
+    )
+    error_message = "notification_secure_webhook requires nonzero object_id and tenant_id GUIDs and a nonempty identifier_uri."
+  }
+}
+
 variable "grafana_major_version" {
   description = "Grafana major version supported by the locked AzureRM provider and target region."
   type        = number

@@ -166,6 +166,7 @@ Replace every example subscription ID, account name, account resource group, acc
 | `namePrefix` | A 2-20 character prefix using lowercase letters, digits, or hyphens; start with a letter and end with a letter or digit. |
 | `grafanaAdminObjectId` | The object ID printed by `$grafanaAdminObjectId`. |
 | `notificationEmail` | A real address approved to receive alert notifications. |
+| `notificationSecureWebhook` | Optional Entra-protected HTTPS receiver in addition to email; see [secure webhook setup](alerts.md#optional-secure-webhook-delivery). |
 | `monitoredAccounts` | The existing accounts to monitor and their actual provisioned deployment names. Use `ptuDeployments: []` for an account without PTUs. |
 | `foundryDashboardAccount`, `ptuDashboardAccount` | Initial dashboard selections. Each non-null account must also appear in `monitoredAccounts`; use that account's actual region. |
 | `enableAgentAlerts` | Leave `false` until real agent telemetry and expected traffic are verified. When enabled, rules target `dashboardTelemetryWorkspaceResourceId` if set, otherwise the new monitoring workspace. |
