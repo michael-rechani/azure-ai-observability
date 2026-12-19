@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+from urllib.parse import quote
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -341,16 +342,25 @@ def agent_summary_panel(number, position):
 
 
 def trace_logs_link():
+    query = (
+        "AppRequests | where OperationId == '${__value.raw}' "
+        "| union (AppDependencies | where OperationId == '${__value.raw}') "
+        "| where TimeGenerated between (unixtime_milliseconds_todatetime(${__from}) .. "
+        "unixtime_milliseconds_todatetime(${__to})) "
+        "| project TimeGenerated, OperationId, ParentId, Name, ResultCode, Success, DurationMs "
+        "| order by TimeGenerated asc"
+    )
+    # Keep Grafana placeholders intact while URL-encoding the static KQL.
+    encoded = "".join(
+        part if part.startswith("${") else quote(part, safe="")
+        for part in re.split(r"(\$\{[^}]+\})", query)
+    )
     return {
         "title": "Open this operation in Azure Logs",
         "url": (
             "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/"
             "resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/"
-            "q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20"
-            "%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20"
-            "%27${__value.raw}%27%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20"
-            "ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20"
-            "order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false"
+            f"q/{encoded}/isQueryBase64Compressed/false"
         ),
         "targetBlank": True,
     }
@@ -367,10 +377,11 @@ def agent_troubleshooting_panel():
             "agents in a shared trace. This is not a causal attribution. Model calls require child "
             "chat/text_completion spans; an agent span can "
             "report a model without a child call. Failure/call counts are known failures / retained spans; "
-            "(?) flags unknown outcomes. Up to 8 distinct values per field. Open Azure Logs for the full trace."
+            "(?) flags unknown outcomes. Up to 8 distinct values per field. Azure Logs opens the full trace "
+            "within the selected dashboard time range."
         ),
     )
-    item["gridPos"] = {"h": 9, "w": 24, "x": 0, "y": 36}
+    item["gridPos"] = {"h": 9, "w": 24, "x": 0, "y": 4}
     item["options"]["sortBy"] = [{"displayName": "Time", "desc": True}]
     for field, label, width in (
         ("TimeGenerated", "Time", 145), ("OperationId", "Trace ID", 215), ("Agent", "Agent", 105),
@@ -435,8 +446,8 @@ def ptu_summary_panels(first_number, positions, variable_prefix=""):
 
 
 def add_summary_row(panels, tiles):
-    """Place summary tiles above the existing panels, which move down by the tiles' height."""
-    height = max(tile["gridPos"]["h"] for tile in tiles)
+    """Place leading panels above existing panels, moving them below the leading stack."""
+    height = max(tile["gridPos"]["y"] + tile["gridPos"]["h"] for tile in tiles)
     for item in panels:
         item["gridPos"]["y"] += height
     panels.extend(tiles)
@@ -672,8 +683,10 @@ def build(config):
     for item in agents["panels"][2:]:
         item["description"] += " Not filtered by the agent variable."
     set_thresholds(agents["panels"][0], (2500, "orange"), (5000, "red"))
-    add_summary_row(agents["panels"], [agent_summary_panel(9, {"h": 4, "w": 24, "x": 0, "y": 0})])
-    agents["panels"].append(agent_troubleshooting_panel())
+    add_summary_row(agents["panels"], [
+        agent_summary_panel(9, {"h": 4, "w": 24, "x": 0, "y": 0}),
+        agent_troubleshooting_panel(),
+    ])
     foundry_variables = [subscription, workspace] + [
         textbox(name, config["foundry"][key])
         for name, key in (("resourceGroup", "resourceGroup"), ("account", "account"), ("region", "region"))

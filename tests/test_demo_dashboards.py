@@ -87,9 +87,30 @@ class DemoDashboardTests(unittest.TestCase):
             for panel_id, real_panel in real_panels.items():
                 with self.subTest(dashboard=real_name, panel=panel_id):
                     rendered = demo_panels[panel_id]
-                    self.assertEqual(rendered["fieldConfig"], real_panel["fieldConfig"])
+                    rendered_config = json.loads(json.dumps(rendered["fieldConfig"]))
+                    for field in rendered_config["overrides"]:
+                        for property in field["properties"]:
+                            if property["id"] == "links":
+                                property["value"] = [
+                                    {**link, "url": link["url"].replace(
+                                        "/d/demo-", "/d/", 1) if link["url"].startswith("/d/demo-")
+                                     else link["url"]} for link in property["value"]
+                                ]
+                    self.assertEqual(rendered_config, real_panel["fieldConfig"])
                     self.assertEqual(rendered["options"], real_panel["options"])
                     self.assertEqual(rendered["gridPos"], real_panel["gridPos"])
+
+    def test_demo_trace_focus_stays_in_demo_and_portal_link_remains_external(self):
+        panel = next(item for item in self.demo["foundry-agents-demo.json"]["panels"] if item["id"] == 10)
+        portal, focus = next(property["value"] for field in panel["fieldConfig"]["overrides"]
+                             if field["matcher"]["options"] == "/^OperationId$/"
+                             for property in field["properties"] if property["id"] == "links")
+        self.assertTrue(portal["url"].startswith("https://portal.azure.com/"))
+        self.assertIn("${__from}", portal["url"])
+        self.assertIn("${__to}", portal["url"])
+        self.assertTrue(focus["url"].startswith("/d/demo-foundry-agent-operations/_?"))
+        self.assertIn("var-traceId=${__value.raw:percentencode}", focus["url"])
+        self.assertIn("${__url_time_range}", focus["url"])
 
     def test_simulated_series_are_coherent(self):
         utilization = demo_builder.PTU_DATA

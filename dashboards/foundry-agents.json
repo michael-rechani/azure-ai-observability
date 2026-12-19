@@ -47,7 +47,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 4
+        "y": 13
       },
       "fieldConfig": {
         "defaults": {
@@ -181,7 +181,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 4
+        "y": 13
       },
       "fieldConfig": {
         "defaults": {
@@ -284,7 +284,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 12
+        "y": 21
       },
       "fieldConfig": {
         "defaults": {
@@ -398,7 +398,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 12
+        "y": 21
       },
       "fieldConfig": {
         "defaults": {
@@ -505,7 +505,7 @@
             "resources": [
               "$workspaceResourceId"
             ],
-            "query": "union AppRequests, AppDependencies\n| where $__timeFilter(TimeGenerated)\n| where Success == false\n| where isnotempty(tostring(Properties[\"gen_ai.operation.name\"]))\n| project TimeGenerated, OperationId, Name, ResultCode, DurationMs\n| order by TimeGenerated desc\n| take 100\n",
+            "query": "union AppRequests, AppDependencies\n| where $__timeFilter(TimeGenerated)\n| where Success == false\n| where isnotempty(tostring(Properties[\"gen_ai.operation.name\"]))\n| where OperationId matches regex @\"^[A-Za-z0-9_-]{1,128}$\"\n| project TimeGenerated, OperationId, Name, ResultCode, DurationMs\n| order by TimeGenerated desc\n| take 100\n",
             "resultFormat": "table",
             "timeColumn": "TimeGenerated",
             "dashboardTime": true
@@ -516,7 +516,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 20
+        "y": 29
       },
       "fieldConfig": {
         "defaults": {
@@ -535,7 +535,7 @@
                 "value": [
                   {
                     "title": "Open this operation in Azure Logs",
-                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
+                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%29%20%7C%20where%20TimeGenerated%20between%20%28unixtime_milliseconds_todatetime%28${__from}%29%20..%20unixtime_milliseconds_todatetime%28${__to}%29%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
                     "targetBlank": true
                   }
                 ]
@@ -664,7 +664,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 20
+        "y": 29
       },
       "fieldConfig": {
         "defaults": {
@@ -732,7 +732,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 28
+        "y": 37
       },
       "fieldConfig": {
         "defaults": {
@@ -902,7 +902,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 28
+        "y": 37
       },
       "fieldConfig": {
         "defaults": {
@@ -1204,7 +1204,7 @@
       "id": 10,
       "title": "Agent-to-model troubleshooting - recent failures / trace focus",
       "type": "table",
-      "description": "Recent failed agent invocations (up to 50), or all agent invocations in a supplied trace ID within the selected time range. The trace ID overrides the agent filter. Models, deployments, tools and external dependency hosts are correlated by OperationId only; they may include sibling agents in a shared trace. This is not a causal attribution. Model calls require child chat/text_completion spans; an agent span can report a model without a child call. Failure/call counts are known failures / retained spans; (?) flags unknown outcomes. Up to 8 distinct values per field. Open Azure Logs for the full trace.",
+      "description": "Recent failed agent invocations (up to 50), or all agent invocations in a supplied trace ID within the selected time range. The trace ID overrides the agent filter. Models, deployments, tools and external dependency hosts are correlated by OperationId only; they may include sibling agents in a shared trace. This is not a causal attribution. Model calls require child chat/text_completion spans; an agent span can report a model without a child call. Failure/call counts are known failures / retained spans; (?) flags unknown outcomes. Up to 8 distinct values per field. Azure Logs opens the full trace within the selected dashboard time range.",
       "datasource": {
         "type": "grafana-azure-monitor-datasource",
         "uid": "${DS_AZURE_MONITOR}"
@@ -1232,7 +1232,7 @@
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 36
+        "y": 4
       },
       "fieldConfig": {
         "defaults": {
@@ -1589,7 +1589,7 @@
                 "value": [
                   {
                     "title": "Open this operation in Azure Logs",
-                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
+                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%29%20%7C%20where%20TimeGenerated%20between%20%28unixtime_milliseconds_todatetime%28${__from}%29%20..%20unixtime_milliseconds_todatetime%28${__to}%29%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
                     "targetBlank": true
                   },
                   {

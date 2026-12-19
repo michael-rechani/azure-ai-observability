@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import re
 import unittest
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("builder", ROOT / "scripts" / "build_dashboards.py")
@@ -390,6 +391,21 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("${__value.raw}", link)
         self.assertIn("AppDependencies", link)
         self.assertIn("isQueryBase64Compressed/false", link)
+        query = unquote(link.split("/q/", 1)[1].split("/isQueryBase64Compressed/", 1)[0])
+        self.assertIn("OperationId == '${__value.raw}'", query)
+        self.assertEqual(query.count("OperationId == '${__value.raw}'"), 2)
+        self.assertIn(
+            "TimeGenerated between (unixtime_milliseconds_todatetime(${__from}) .. "
+            "unixtime_milliseconds_todatetime(${__to}))", query,
+        )
+        self.assertIn("ParentId", query)
+        self.assertIn("order by TimeGenerated asc", query)
+        failed_query = (ROOT / "queries" / "failed-operations.kql").read_text()
+        self.assertIn('OperationId matches regex @"^[A-Za-z0-9_-]{1,128}$"', failed_query)
+        for safe_id in ("0af7651916cd43dd8448eb211c80319c", "trace-Id_42"):
+            self.assertTrue(re.fullmatch(r"[A-Za-z0-9_-]{1,128}", safe_id))
+        for unsafe_id in ("trace' | take 1 //", "trace with spaces", "a" * 129):
+            self.assertFalse(re.fullmatch(r"[A-Za-z0-9_-]{1,128}", unsafe_id))
         labels = {
             entry["matcher"]["options"]: {
                 item["id"]: item["value"] for item in entry["properties"]
@@ -544,7 +560,10 @@ class DashboardTests(unittest.TestCase):
         panel = next(p for p in dashboard["panels"] if p["id"] == 10)
         query = panel["targets"][0]["azureLogAnalytics"]["query"]
         self.assertEqual(query, (ROOT / "queries" / "agent-troubleshooting.kql").read_text(encoding="utf-8"))
-        self.assertEqual(panel["gridPos"], {"h": 9, "w": 24, "x": 0, "y": 36})
+        self.assertEqual(panel["gridPos"], {"h": 9, "w": 24, "x": 0, "y": 4})
+        self.assertEqual(next(p for p in dashboard["panels"] if p["id"] == 9)["gridPos"],
+                         {"h": 4, "w": 24, "x": 0, "y": 0})
+        self.assertEqual({p["gridPos"]["y"] for p in dashboard["panels"] if p["id"] in (1, 2)}, {13})
         self.assertEqual(panel["targets"][0]["azureLogAnalytics"]["resultFormat"], "table")
         self.assertEqual(panel["targets"][0]["azureLogAnalytics"]["resources"], ["$workspaceResourceId"])
         self.assertEqual(query.count("$__timeFilter(TimeGenerated)"), 1)
@@ -596,6 +615,10 @@ class DashboardTests(unittest.TestCase):
         ])
         self.assertIn("AppDependencies", trace_links[0]["url"])
         self.assertTrue(trace_links[0]["targetBlank"])
+        failed_operations = next(p for p in dashboard["panels"] if p["id"] == 5)
+        failed_links = next(item for item in failed_operations["fieldConfig"]["overrides"]
+                            if item["matcher"]["options"] == "/^OperationId$/")["properties"][0]["value"]
+        self.assertEqual(trace_links[0], failed_links[0])
         self.assertIn("var-traceId=${__value.raw:percentencode}", trace_links[1]["url"])
         self.assertIn("var-workspaceResourceId=${workspaceResourceId:percentencode}", trace_links[1]["url"])
         self.assertIn("${__url_time_range}", trace_links[1]["url"])

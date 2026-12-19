@@ -132,6 +132,15 @@ BUSINESS_DATA = {
 }
 
 
+def demo_link(link):
+    if not link["url"].startswith("/d/"):
+        return link
+    uid = link["url"].split("/")[2]
+    if f"demo-{uid}" not in DEMO_DASHBOARD_UIDS:
+        return None
+    return {**link, "url": link["url"].replace(f"/d/{uid}/", f"/d/demo-{uid}/", 1)}
+
+
 def demo_dashboard(source, samples):
     result = copy.deepcopy(source)
     # The uid prefix keeps the preview from ever replacing a live dashboard that shares a Grafana.
@@ -142,21 +151,15 @@ def demo_dashboard(source, samples):
         if variable["name"] in DEMO_VARIABLES:
             value = DEMO_VARIABLES[variable["name"]]
             variable.update({"query": value, "current": {"text": value, "value": value}})
-    result["links"] = [
-        {
-            **link,
-            "url": link["url"].replace(
-                f"/d/{link['url'].split('/')[2]}/",
-                f"/d/demo-{link['url'].split('/')[2]}/",
-                1,
-            ),
-        }
-        for link in result.get("links", [])
-        if not link["url"].startswith("/d/")
-        or f"demo-{link['url'].split('/')[2]}" in DEMO_DASHBOARD_UIDS
-    ]
+    result["links"] = [mapped for link in result.get("links", []) if (mapped := demo_link(link))]
     for item in result["panels"]:
         item["datasource"] = DEMO_DS
+        for field in item["fieldConfig"]["overrides"]:
+            for property in field["properties"]:
+                if property["id"] == "links":
+                    property["value"] = [
+                        mapped for link in property["value"] if (mapped := demo_link(link))
+                    ]
         if item["type"] == "text":
             continue
         sample = samples[item["id"]]

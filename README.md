@@ -22,7 +22,7 @@ New here? Follow the [step-by-step guide](docs/getting-started.md), or choose a 
 
 ![Grafana dashboard: Foundry agent operations](docs/images/foundry-grafana-preview.png)
 
-[Troubleshoot failed agent runs and their model, tool, and dependency spans](docs/setup.md#reading-the-dashboards).
+[Troubleshoot failed agent runs and their model, tool, and dependency spans](docs/setup.md#reading-the-dashboards). The screenshot is an overview; the troubleshooting panel is directly below the summary in the dashboard.
 
 ### Azure OpenAI PTU performance
 
