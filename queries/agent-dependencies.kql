@@ -1,6 +1,6 @@
 AppDependencies
 | where $__timeFilter(TimeGenerated)
-| extend Dependency = tostring(Target), DependencyType = tostring(Type)
+| extend Dependency = tostring(Target)
 | summarize ObservedCalls = sum(ItemCount),
     FailedCalls = sumif(ItemCount, Success == false),
     P95_ms = percentile(DurationMs, 95)

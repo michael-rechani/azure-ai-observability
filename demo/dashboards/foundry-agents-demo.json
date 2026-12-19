@@ -548,7 +548,7 @@
                 "value": [
                   {
                     "title": "Open this operation in Azure Logs",
-                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%29%20%7C%20where%20TimeGenerated%20between%20%28unixtime_milliseconds_todatetime%28${__from}%29%20..%20unixtime_milliseconds_todatetime%28${__to}%29%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
+                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D~%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D~%20%27${__value.raw}%27%29%20%7C%20where%20TimeGenerated%20between%20%28unixtime_milliseconds_todatetime%28${__from}%29%20..%20unixtime_milliseconds_todatetime%28${__to}%29%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
                     "targetBlank": true
                   }
                 ]
@@ -1593,7 +1593,7 @@
                 "value": [
                   {
                     "title": "Open this operation in Azure Logs",
-                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D%3D%20%27${__value.raw}%27%29%20%7C%20where%20TimeGenerated%20between%20%28unixtime_milliseconds_todatetime%28${__from}%29%20..%20unixtime_milliseconds_todatetime%28${__to}%29%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
+                    "url": "https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/${workspaceResourceId:percentencode}/source/LogsBlade.AnalyticsShareLinkToQuery/q/AppRequests%20%7C%20where%20OperationId%20%3D~%20%27${__value.raw}%27%20%7C%20union%20%28AppDependencies%20%7C%20where%20OperationId%20%3D~%20%27${__value.raw}%27%29%20%7C%20where%20TimeGenerated%20between%20%28unixtime_milliseconds_todatetime%28${__from}%29%20..%20unixtime_milliseconds_todatetime%28${__to}%29%29%20%7C%20project%20TimeGenerated%2C%20OperationId%2C%20ParentId%2C%20Name%2C%20ResultCode%2C%20Success%2C%20DurationMs%20%7C%20order%20by%20TimeGenerated%20asc/isQueryBase64Compressed/false",
                     "targetBlank": true
                   },
                   {

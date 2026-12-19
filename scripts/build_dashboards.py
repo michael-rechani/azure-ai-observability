@@ -343,8 +343,8 @@ def agent_summary_panel(number, position):
 
 def trace_logs_link():
     query = (
-        "AppRequests | where OperationId == '${__value.raw}' "
-        "| union (AppDependencies | where OperationId == '${__value.raw}') "
+        "AppRequests | where OperationId =~ '${__value.raw}' "
+        "| union (AppDependencies | where OperationId =~ '${__value.raw}') "
         "| where TimeGenerated between (unixtime_milliseconds_todatetime(${__from}) .. "
         "unixtime_milliseconds_todatetime(${__to})) "
         "| project TimeGenerated, OperationId, ParentId, Name, ResultCode, Success, DurationMs "
