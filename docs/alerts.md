@@ -25,6 +25,21 @@ The dashboards colour their summary tiles and dashed chart threshold lines from 
 
 These are single-run observations that include Azure Monitor's own metric and evaluation delay, not guarantees. Not tested: email delivery (the action group used a placeholder address), and the Bicep rules were not re-run (their definitions are unchanged since the run in which they fired).
 
+## Optional Secure Webhook delivery
+
+The same Azure Monitor action group can also send the [common alert schema](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-common-schema) to an existing Entra-protected HTTPS API. Email remains enabled. Configure `notification_secure_webhook` in Terraform or `notificationSecureWebhook` in Bicep:
+
+| Terraform | Bicep | Value |
+| --- | --- | --- |
+| `service_uri` | `serviceUri` | Publicly reachable HTTPS endpoint, without credentials, query parameters or fragments. Do not put a signature or secret in the URL. |
+| `object_id` | `objectId` | **Object ID** of the receiver's Entra **app registration**, not its application/client ID or service-principal object ID. |
+| `tenant_id` | `tenantId` | Tenant containing that registration. |
+| `identifier_uri` | `identifierUri` | Receiver's exposed Application ID URI, for example `api://<receiver-client-id>`. |
+
+Register the receiver API as a daemon-accessible application with application permissions, not delegated permissions; configure it to accept v2 access tokens. Follow [Configure authentication for Secure webhook](https://learn.microsoft.com/azure/azure-monitor/alerts/action-groups#configure-authentication-for-secure-webhook): an Entra Application Administrator must grant the Azure Monitor action-group service principal (`AzNS AAD Webhook`) the receiver's application role. The caller that creates, modifies or tests the secure action must be an **owner of the receiver app registration**. The infrastructure here configures only the action group; it does not create the receiver, its Entra role, or the role assignment. The endpoint must validate the token issuer, audience and role. The webhook URL and identifiers are visible to Azure resource readers and in Terraform state; they are not credentials.
+
+Use **Azure Monitor > Alerts > Action groups > Test** to verify delivery and an authenticated `2xx` response; also exercise a real alert firing and resolution in nonproduction. The receiver must accept and handle the common alert schema; implement deduplication for retries. For Teams, route through your own Logic App or receiver that transforms the payload; the repo does not hard-code a Teams endpoint. The optional Grafana Infinity rule uses a separate Grafana contact point, not this Azure action group.
+
 ## Included Grafana alert rule (Infinity cost path only)
 
 When the opt-in Infinity cost dashboard is deployed, the repo also creates one Grafana-managed rule, **Infinity cost data source cannot query Cost Management**, in the **AI observability alerts** folder. It fires when the Cost Management query fails, for example after the client secret expires or is revoked. It evaluates hourly and fires after a second consecutive failure by default, and it carries the labels `component = cost-infinity` and `severity = warning`.
@@ -65,7 +80,7 @@ Evaluation pass-rate regression and dependency failures are visible through work
 
 ## Cost budget
 
-The optional `monthly_ai_cost_budget_amount` in Terraform or `monthlyAiCostBudgetAmount` in Bicep creates a subscription-level Azure Cost Management budget filtered to the explicitly configured AI account resource IDs. It defaults to zero (disabled) and requires UTC start/end dates and at least one account. The notification threshold is configurable; the existing action group delivers email. Budgets are alerts, not hard spending caps, and Cost Management data can be delayed. This budget is account-scoped, not deployment/PTU-specific, and should not be interpreted as reservation charges. Use Cost Analysis and reservation reporting for billed detail.
+The optional `monthly_ai_cost_budget_amount` in Terraform or `monthlyAiCostBudgetAmount` in Bicep creates a subscription-level Azure Cost Management budget filtered to the explicitly configured AI account resource IDs. It defaults to zero (disabled) and requires UTC start/end dates and at least one account. The notification threshold is configurable; the existing action group delivers email and optionally the secure webhook. Budgets are alerts, not hard spending caps, and Cost Management data can be delayed. This budget is account-scoped, not deployment/PTU-specific, and should not be interpreted as reservation charges. Use Cost Analysis and reservation reporting for billed detail.
 
 The PTU dashboard lists the deployments that report utilization, but neither Azure Monitor nor Azure Resource Graph exposes a deployment's allocated PTUs, its price or the available regional quota. Read allocated capacity from the deployment itself (portal, `az cognitiveservices account deployment show`, or ARM) and quota from Azure Quotas. Billed cost is not estimated from utilization. Read it in the Azure portal's Cost Management, or in Grafana through the opt-in Infinity dashboard (see [billed cost options](costs.md)), which has its own limitations. There is no alert for a missing or delayed cost dashboard, apart from the opt-in alert for a failing Infinity secret.
 

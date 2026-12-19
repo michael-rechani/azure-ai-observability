@@ -39,10 +39,10 @@ const substitutions = {
   "${telemetryFreshnessMinutes:percentencode}": "60",
   "${minimum_agent_runs}": "10",
 };
-function interpolate(query) {
+function interpolate(query, overrides = {}) {
   return query.replace(/\$\{[^}]+\}|\$__timeFilter\(TimeGenerated\)|\$__interval/g, match => {
     if (!(match in substitutions)) throw new Error(`Unhandled KQL macro: ${match}`);
-    return substitutions[match];
+    return match in overrides ? overrides[match] : substitutions[match];
   });
 }
 
@@ -79,6 +79,13 @@ function addQueries(directory, prefix = "") {
 }
 
 const checks = addQueries(path.join(repo, "queries"));
+for (const [file, label, overrides] of [
+  ["agent-troubleshooting.kql", "focused trace", { "${traceId:percentencode}": "Trace-Id_42" }],
+  ["telemetry-freshness.kql", "15-minute threshold", { "${telemetryFreshnessMinutes:percentencode}": "15" }],
+]) {
+  const source = fs.readFileSync(path.join(repo, "queries", file), "utf8");
+  checks.push({ name: `${file} (${label})`, query: interpolate(source, overrides) });
+}
 const dashboard = JSON.parse(fs.readFileSync(path.join(repo, "dashboards/foundry-agents.json"), "utf8"));
 const links = dashboard.panels.flatMap(panel => panel.fieldConfig.overrides
   .flatMap(field => field.properties.filter(property => property.id === "links")

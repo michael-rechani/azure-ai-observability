@@ -98,11 +98,14 @@ Agent-trace queries were checked against a real workspace that received Azure AI
 - PTU utilization appears under the correct deployment; the legacy utilization metric is not used.
 - A known request appears in request/token panels. No traffic is distinguished from missing permissions or unsupported metrics.
 - A controlled failure appears in the trace table and the business overview failure-rate panel. Test alerts/action-group delivery in a nonproduction environment; do not overload a production PTU deployment to induce 429s.
+- If using the optional secure webhook, test authenticated delivery and a real alert firing/resolution through the existing receiver. The endpoint and Entra role setup are external; see [secure webhook delivery](alerts.md#optional-secure-webhook-delivery).
 - Evaluation panels are connected to actual evaluator events or clearly left unused.
 - If you enabled the opt-in Infinity cost route, the dashboard shows the expected account and currency data and agrees with Cost Management in the portal. Billing data can lag.
 - Retention, ingestion cap, access controls, and privacy settings meet your requirements.
 
 The repository's offline CI checks KQL syntax and semantics with a representative schema, but cannot verify live data, KQL execution, model/SKU support, or notification delivery without your Azure environment.
+
+For a future pairing with the [Foundry Agent Accelerator](https://github.com/michael-rechani/foundry-agent-accelerator), use its instrumented telemetry workspace as the target, then exercise a successful run, a failed run and an unknown-outcome run. Confirm the failure-rate alert below and above the known-outcome minimum, freshness with a shortened threshold, and trace lookup across `AppRequests` and `AppDependencies`. Run in a nonproduction environment; the accelerator does not replace the monitoring deployment.
 
 ## Private networking
 

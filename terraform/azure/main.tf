@@ -186,6 +186,19 @@ resource "azurerm_monitor_action_group" "notifications" {
     email_address           = var.notification_email
     use_common_alert_schema = true
   }
+  dynamic "webhook_receiver" {
+    for_each = var.notification_secure_webhook == null ? [] : [var.notification_secure_webhook]
+    content {
+      name                    = "secure-webhook"
+      service_uri             = webhook_receiver.value.service_uri
+      use_common_alert_schema = true
+      aad_auth {
+        object_id      = webhook_receiver.value.object_id
+        tenant_id      = webhook_receiver.value.tenant_id
+        identifier_uri = webhook_receiver.value.identifier_uri
+      }
+    }
+  }
 }
 
 resource "azurerm_monitor_metric_alert" "utilization" {

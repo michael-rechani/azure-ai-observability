@@ -114,6 +114,68 @@ run "alerts_can_be_disabled" {
   }
 }
 
+run "secure_webhook_is_opt_in_and_keeps_email" {
+  command = plan
+  assert {
+    condition = (
+      length(azurerm_monitor_action_group.notifications.webhook_receiver) == 0 &&
+      one(azurerm_monitor_action_group.notifications.email_receiver).name == "operator" &&
+      one(azurerm_monitor_action_group.notifications.email_receiver).use_common_alert_schema
+    )
+    error_message = "Email must remain enabled with no webhook by default."
+  }
+}
+
+run "secure_webhook_uses_entra_and_common_alert_schema" {
+  command = plan
+  variables {
+    notification_secure_webhook = {
+      service_uri    = "https://receiver.example.com/alerts"
+      object_id      = "11111111-1111-1111-1111-111111111111"
+      tenant_id      = "22222222-2222-2222-2222-222222222222"
+      identifier_uri = "api://33333333-3333-3333-3333-333333333333"
+    }
+  }
+  assert {
+    condition = (
+      one(azurerm_monitor_action_group.notifications.webhook_receiver).name == "secure-webhook" &&
+      one(azurerm_monitor_action_group.notifications.webhook_receiver).service_uri == var.notification_secure_webhook.service_uri &&
+      one(azurerm_monitor_action_group.notifications.webhook_receiver).use_common_alert_schema &&
+      one(one(azurerm_monitor_action_group.notifications.webhook_receiver).aad_auth).object_id == var.notification_secure_webhook.object_id &&
+      one(one(azurerm_monitor_action_group.notifications.webhook_receiver).aad_auth).tenant_id == var.notification_secure_webhook.tenant_id &&
+      one(one(azurerm_monitor_action_group.notifications.webhook_receiver).aad_auth).identifier_uri == var.notification_secure_webhook.identifier_uri &&
+      length(azurerm_monitor_action_group.notifications.email_receiver) == 1
+    )
+    error_message = "The action group must retain email and configure the optional secure webhook and Entra authentication."
+  }
+}
+
+run "reject_secure_webhook_url_with_query" {
+  command = plan
+  variables {
+    notification_secure_webhook = {
+      service_uri    = "https://receiver.example.com/alerts?token=value"
+      object_id      = "11111111-1111-1111-1111-111111111111"
+      tenant_id      = "22222222-2222-2222-2222-222222222222"
+      identifier_uri = "api://33333333-3333-3333-3333-333333333333"
+    }
+  }
+  expect_failures = [var.notification_secure_webhook]
+}
+
+run "reject_secure_webhook_missing_auth" {
+  command = plan
+  variables {
+    notification_secure_webhook = {
+      service_uri    = "https://receiver.example.com/alerts"
+      object_id      = "00000000-0000-0000-0000-000000000000"
+      tenant_id      = "22222222-2222-2222-2222-222222222222"
+      identifier_uri = "api://33333333-3333-3333-3333-333333333333"
+    }
+  }
+  expect_failures = [var.notification_secure_webhook]
+}
+
 run "agent_alerts_are_opt_in" {
   command = plan
   assert {

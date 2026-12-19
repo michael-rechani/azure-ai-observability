@@ -104,7 +104,7 @@ Disabling a Bicep feature does not necessarily delete previously deployed resour
 | Billed cost | Opt-in Infinity dashboard | Shared identity and secret; see security defaults |
 | Evaluations | Optional scores and pass/fail dashboard | Publish events; this repo does not run evaluations |
 | Azure OpenAI PTUs | Utilization, requests, throttles, tokens, latency and cache | Supported metrics; no allocated PTUs or regional quota |
-| Alerting | PTU metric and opt-in agent alerts | Matching telemetry; heartbeat requires expected traffic |
+| Alerting | PTU metric and opt-in agent alerts; email plus an optional [Entra-secured webhook](docs/alerts.md#optional-secure-webhook-delivery) | Matching telemetry; heartbeat requires expected traffic |
 | Business overview | Opt-in agent and PTU signals, no cost | Agent telemetry workspace; missing data is not proof of health |
 | Cost budget | Optional monthly notifications | Not a spending cap; billing can lag |
 | Operations | Deployment, dashboard generator, queries and runbooks | Offline validation needs no Azure credentials |

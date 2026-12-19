@@ -16,6 +16,12 @@ OTHER_SUBSCRIPTION = "33333333-3333-3333-3333-333333333333"
 INFINITY_SECRET = "test-secret-value"
 MINTED_SECRET = "minted-secret-value"
 INFINITY_CLIENT_ID = "66666666-6666-6666-6666-666666666666"
+SECURE_WEBHOOK = {
+    "serviceUri": "https://receiver.example.com/alerts",
+    "objectId": "11111111-1111-1111-1111-111111111111",
+    "tenantId": "22222222-2222-2222-2222-222222222222",
+    "identifierUri": "api://33333333-3333-3333-3333-333333333333",
+}
 ACCOUNT = {
     "subscriptionId": SUBSCRIPTION,
     "resourceGroup": "foundry-rg",
@@ -135,6 +141,29 @@ class BicepDeploymentTests(unittest.TestCase):
                 result, _ = self.run_harness("validate", scoped)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("resource group", result.stderr)
+
+    def test_optional_secure_webhook_validates_url_and_entra_fields(self):
+        values = parameters()
+        values["notificationSecureWebhook"] = {"value": SECURE_WEBHOOK}
+        result, _ = self.run_harness("validate", values)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for field, value, message in (
+            ("serviceUri", "http://receiver.example.com/alerts", "HTTPS"),
+            ("serviceUri", "https://user:password@receiver.example.com/alerts", "credentials"),
+            ("serviceUri", "https://receiver.example.com/alerts?token=value", "query"),
+            ("serviceUri", "https://receiver.example.com/alerts#", "fragment"),
+            ("serviceUri", "https://receiver.example.com/alerts with space", "whitespace"),
+            ("serviceUri", "https://receiver.example.com\\alerts", "whitespace"),
+            ("objectId", "00000000-0000-0000-0000-000000000000", "nonzero GUID"),
+            ("tenantId", "invalid", "nonzero GUID"),
+            ("identifierUri", "", "identifierUri"),
+        ):
+            with self.subTest(field=field, value=value):
+                values = parameters()
+                values["notificationSecureWebhook"] = {"value": {**SECURE_WEBHOOK, field: value}}
+                result, _ = self.run_harness("validate", values)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
 
     def test_workspace_reuse_and_private_networking_validation(self):
         valid_workspace_id = (
@@ -818,6 +847,24 @@ class BicepTemplateTests(unittest.TestCase):
             "snapshots": {"externalEnabled": False},
             "users": {"viewersCanEdit": False, "editorsCanAdmin": False},
         })
+        self.assertEqual(template["parameters"]["notificationSecureWebhook"]["$ref"], "#/definitions/SecureWebhook")
+        self.assertEqual(template["definitions"]["SecureWebhook"]["type"], "object")
+        self.assertEqual(set(template["definitions"]["SecureWebhook"]["properties"]),
+                         {"serviceUri", "objectId", "tenantId", "identifierUri"})
+        self.assertTrue(template["parameters"]["notificationSecureWebhook"]["nullable"])
+        self.assertNotIn("defaultValue", template["parameters"]["notificationSecureWebhook"])
+        action_group = next(r for r in resources_of(template) if r["type"].lower() == "microsoft.insights/actiongroups")
+        self.assertEqual(action_group["properties"]["emailReceivers"][0]["useCommonAlertSchema"], True)
+        webhook = action_group["properties"]["webhookReceivers"]
+        for field in ("serviceUri", "objectId", "tenantId", "identifierUri"):
+            self.assertIn(f"parameters('notificationSecureWebhook').{field}", webhook)
+        for field in ("useAadAuth", "useCommonAlertSchema"):
+            self.assertIn(f"'{field}', true()", webhook)
+        self.assertIn("notificationSecureWebhookConfigured", webhook)
+        self.assertEqual(template["parameters"]["notificationSecureWebhookConfigured"]["allowedValues"], [True])
+        self.assertTrue(template["parameters"]["notificationSecureWebhookConfigured"]["defaultValue"].startswith(
+            "[if(equals(parameters('notificationSecureWebhook'), null()), true()"
+        ))
         for removed in ("costQueryScope", "costLookbackDays", "enableCostPipeline",
                         "costCollectorMode", "costGithubOidcSubject", "enableCostExport"):
             self.assertNotIn(removed, template["parameters"])
